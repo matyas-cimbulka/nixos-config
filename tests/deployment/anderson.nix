@@ -8,6 +8,27 @@ let
 in
 {
   flake.lib.deploymentTests.anderson = {
+    cloudflare-tunnel-runs-on-anderson = check "Anderson alone must run the dashboard-managed Cloudflare Tunnel with its systemd token file."
+      (let
+        service = anderson.systemd.services.cloudflared-tunnel or {};
+      in builtins.elem "multi-user.target" (service.wantedBy or [])
+        && lib.hasSuffix " tunnel --no-autoupdate run --token-file /run/credentials/cloudflared-tunnel.service/cloudflare-tunnel-token"
+          (service.serviceConfig.ExecStart or "")
+        && !(host.systemd.services ? cloudflared-tunnel)
+        && !(behemoth.systemd.services ? cloudflared-tunnel)
+        && !((guest "thoth").systemd.services ? cloudflared-tunnel));
+    cloudflare-tunnel-credential-wiring = credentialWiring {
+      vm = "anderson"; service = "cloudflared-tunnel"; name = "cloudflare-tunnel-token";
+      source = host.sops.secrets.cloudflare-tunnel-token.path;
+      consumedPaths = [ anderson.deployment.cloudflare-tunnel.tokenFile ];
+    };
+    wait-online-does-not-block-on-split-dns = check "Anderson must wait for IPv4 without requiring DNS readiness; Behemoth must retain the DNS check."
+      (let
+        waitOnline = anderson.systemd.network.wait-online;
+      in waitOnline.enable
+        && builtins.elem "--ipv4" waitOnline.extraArgs
+        && !(builtins.elem "--dns" waitOnline.extraArgs)
+        && builtins.elem "--dns" behemoth.systemd.network.wait-online.extraArgs);
     tailscale-credential-wiring = credentialWiring {
       vm = "anderson"; service = "tailscaled-autoconnect"; name = "tailscale-vm-oauth";
       source = host.sops.secrets.tailscale-vm-oauth.path;

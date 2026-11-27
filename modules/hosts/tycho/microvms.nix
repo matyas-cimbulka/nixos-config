@@ -76,6 +76,8 @@ in
       teleportDomain = machines.behemoth.deployment.teleport-control-plane.domain;
       proxyServer = "${teleportDomain}:443";
       matrixOidcCredential = "synapse-oidc-client-secret";
+      tunnelCredential = "cloudflare-tunnel-token";
+      tunnelEnabled = machines.anderson.deployment.cloudflare-tunnel.enable;
       vmEnrollment = name: { config, ... }: {
         services.teleport.enable = lib.mkIf (!hasKey name) false;
         deployment.teleport-enrollment = { tokenName = tokenName name; inherit privateKeyFile; };
@@ -125,6 +127,7 @@ in
         secrets = {
           tailscale-vm-oauth = { };
           cloudflare-dns-api-token = { };
+          ${tunnelCredential} = lib.mkIf tunnelEnabled { };
           pocket-id-encryption-key = { };
           pocket-id-smtp-password = { };
           ${matrixOidcCredential} = { };
@@ -158,11 +161,22 @@ in
 
           services.tailscale.authKeyFile = "/run/credentials/tailscaled-autoconnect.service/tailscale-vm-oauth";
 
-          systemd.services.tailscaled-autoconnect = lib.mkIf config.services.tailscale.enable {
-            serviceConfig.ImportCredential = [ "tailscale-vm-oauth" ];
+          deployment.cloudflare-tunnel.tokenFile = "/run/credentials/cloudflared-tunnel.service/${tunnelCredential}";
+
+          systemd.services = {
+            tailscaled-autoconnect = lib.mkIf config.services.tailscale.enable {
+              serviceConfig.ImportCredential = [ "tailscale-vm-oauth" ];
+            };
+            cloudflared-tunnel = lib.mkIf config.deployment.cloudflare-tunnel.enable {
+              serviceConfig.ImportCredential = [ tunnelCredential ];
+            };
           };
 
-          microvm.credentialFiles.tailscale-vm-oauth = "/run/credentials/microvm@anderson.service/tailscale-vm-oauth";
+          microvm.credentialFiles = {
+            tailscale-vm-oauth = "/run/credentials/microvm@anderson.service/tailscale-vm-oauth";
+            ${tunnelCredential} = lib.mkIf config.deployment.cloudflare-tunnel.enable
+              "/run/credentials/microvm@anderson.service/${tunnelCredential}";
+          };
         };
 
         behemoth.config = { config, lib, ... }: {
@@ -287,7 +301,8 @@ in
           after = [ "sops-install-secrets.service" ];
 
           serviceConfig.LoadCredential = [ "tailscale-vm-oauth:${config.sops.secrets.tailscale-vm-oauth.path}" ]
-            ++ lib.optional (enroll "anderson") (credential "anderson");
+            ++ lib.optional (enroll "anderson") (credential "anderson")
+            ++ lib.optional tunnelEnabled "${tunnelCredential}:${config.sops.secrets.${tunnelCredential}.path}";
         };
 
         "microvm@behemoth" = {

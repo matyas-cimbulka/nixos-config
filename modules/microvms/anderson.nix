@@ -3,7 +3,7 @@ let
   flakeConfig = config;
 in
 {
-  # Internal DNS and DHCP server
+  # Connectivity services: tailnet DNS and Cloudflare Tunnel.
   flake.modules.nixos.anderson = { config, lib, ... }:
     let
       lanInterface = config.deployment.microvm.interfaceName;
@@ -17,9 +17,11 @@ in
 
         flakeConfig.flake.modules.nixos.tailscale-microvm
         flakeConfig.flake.modules.nixos.tailscale-dns
+        flakeConfig.flake.modules.nixos.cloudflare-tunnel
       ];
 
       deployment = {
+        cloudflare-tunnel.enable = true;
         teleport-node.labels.type = "vm";
         microvm.interfaceName = "lan0";
         tailscale = {
@@ -69,7 +71,11 @@ in
       };
 
       networking.hostName = "anderson";
-      systemd.network.networks.lan.domains = [ "~internal.cimbulka.net" ];
+      systemd.network = {
+        networks.lan.domains = [ "~internal.cimbulka.net" ];
+        # The inherited --dns check times out with Anderson's split DNS.
+        wait-online.extraArgs = lib.mkForce [ "--ipv4" ];
+      };
 
       system.stateVersion = "26.05";
     };
