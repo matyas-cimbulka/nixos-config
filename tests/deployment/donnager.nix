@@ -42,6 +42,10 @@ in
       in image != null && marker == "${image.imageName}:${image.imageTag}\n"
         && marker != vm.environment.etc."opensandbox/dev-image".text
         && lib.hasInfix (builtins.unsafeDiscardStringContext (toString image)) vm.systemd.services.opensandbox-prepare.script);
+    sandbox-terminal-defaults = check "Donnager's sandbox images must supply a TERM fallback and a terminfo search path."
+      (lib.all (image: let env = image.imageConfig.Env or []; in
+        builtins.elem "TERM=xterm-256color" env && builtins.elem "TERMINFO_DIRS=/share/terminfo" env)
+        (lib.attrValues vm.deployment.opensandbox.images));
     personal-agent-enabled = check "Tycho must enable Donnager's personal sandbox SSH agent."
       vm.deployment.opensandbox.sshAgent.enable;
     personal-agent-opt-in = check "Without opt-in, Donnager must not start the agent or request its key."

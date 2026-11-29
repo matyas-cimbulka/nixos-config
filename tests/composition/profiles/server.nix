@@ -24,6 +24,8 @@ in
         && active.config.services.openssh.settings.PermitRootLogin == "no"
         && !active.config.services.openssh.settings.PasswordAuthentication
         && !active.config.services.openssh.settings.KbdInteractiveAuthentication);
+    terminal-capabilities = check "Servers should provide terminal descriptions without overriding the SSH client's TERM."
+      (active.config.environment.enableAllTerminfo && !(active.config.environment.sessionVariables ? TERM));
     networking-policy-is-overridable = check "Server network defaults should remain deployment-overridable."
       (!custom.config.networking.firewall.enable && custom.config.networking.useDHCP);
     debugging-home-matches-standalone-tools = check "Embedded server Home Manager should use the same tools and settings as the standalone profile."

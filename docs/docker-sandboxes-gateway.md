@@ -44,9 +44,13 @@ osb sandbox create --image "$(cat /etc/opensandbox/personal-image)" \
   --metadata profile=personal --metadata task=nixos-config \
   --entrypoint /bin/sleep --entrypoint infinity --timeout 30m -o json
 osb terminal <sandbox-id>
-# Expect uid 1000. Check: git --version; jj --version; pi --version; tuios
+# Expect uid 1000. Check: infocmp "$TERM"; git --version; jj --version; pi --version; tuios
 # When finished: osb sandbox kill <sandbox-id> (from Donnager)
 ```
+
+New images use `TERM=xterm-256color` as a fallback and include the ncurses
+terminfo database. Existing sandboxes keep their old image; use
+`export TERM=xterm-256color` in an existing shell or recreate the sandbox.
 
 For persistent data, bind only that task's directory from
 `/var/lib/opensandbox/workspaces`, owned by UID/GID 1000, to `/workspace`.

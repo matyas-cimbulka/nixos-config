@@ -8,6 +8,8 @@
       config.flake.modules.nixos.alloy
     ];
 
+    environment.enableAllTerminfo = lib.mkDefault true;
+
     security.sudo = {
       execWheelOnly = true;
       wheelNeedsPassword = false;
