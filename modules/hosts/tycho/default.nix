@@ -48,6 +48,7 @@ in
           behemoth = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILAg1YxMHN7nZYXHMnOIPeA6LuPCIxCAQPDcFia2OqKW";
           thoth = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKoIgSE9ZS46l6PilXQNBOq0WLy90/PkgsTKnWJ9yYQH";
           tycho = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH0T0TgqxKSeQX6zdguVylcUQEYLkZdPNZsfddyyZB6Y";
+          donnager = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA7/0u7Il/xDTitcQafXcEVTWYBpYT/mHzAosv8a0Zow";
         };
         tailscale = {
           interfaces = [ "wan0" "microvm-br" ];

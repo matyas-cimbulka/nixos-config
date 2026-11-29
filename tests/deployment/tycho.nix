@@ -12,8 +12,24 @@ in
     tycho = {
       evaluates = builtins.deepSeq tycho.config.system.build.toplevel.drvPath true;
       standalone-home-evaluates = builtins.deepSeq config.flake.homeConfigurations.matyas-server.activationPackage.drvPath true;
-      expected-guests-are-registered = check "Tycho must register Anderson, Behemoth, and Thoth."
-        (sameMembers names [ "anderson" "behemoth" "thoth" ]);
+      expected-guests-are-registered = check "Tycho must register Anderson, Behemoth, Donnager, and Thoth."
+        (sameMembers names [ "anderson" "behemoth" "donnager" "thoth" ]);
+      donnager-can-host-sandboxes = let
+        runner = guest "donnager";
+        user = runner.users.users.matyas;
+      in check "Donnager must expose the host CPU and give Matyas non-root KVM access."
+        (runner.microvm.hypervisor == "qemu" && runner.microvm.cpu == "host"
+          && builtins.elem "kvm-intel" runner.boot.kernelModules
+          && user.isNormalUser && builtins.elem "kvm" user.extraGroups);
+      donnager-kata-runtime = let
+        runner = guest "donnager";
+        settings = runner.virtualisation.docker.daemon.settings;
+      in check "Donnager must register the Kata v2 shim as an opt-in Docker runtime on persistent daemon storage."
+        (runner.virtualisation.docker.enable
+          && lib.hasSuffix "/bin/containerd-shim-kata-v2" (settings.runtimes.kata.runtimeType or "")
+          && (settings.default-runtime or "runc") == "runc"
+          && lib.any (volume: volume.mountPoint == "/var/lib/docker" && volume.size >= 65536) runner.microvm.volumes
+          && !(builtins.elem "docker" runner.users.users.matyas.extraGroups));
       guest-identities-match-registration = check "Guest hostnames and TAP identities must agree with Tycho's VM registration."
         (lib.all (name: (guest name).networking.hostName == name
           && lib.any (interface: interface.type == "tap" && interface.id == "vm-${name}") (guest name).microvm.interfaces) names);

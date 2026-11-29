@@ -41,6 +41,12 @@ so it receives the new credentials. The Docker control plane applies the public
 key on startup, and the native agent receives the private key separately. Do not
 run `tctl create` for Behemoth or delete its existing `/var/lib/teleport` volume.
 
+## Donnager
+
+After deploying Tycho and booting the updated guest, Donnager can join Tailscale using the existing VM OAuth credential independently of Teleport. From a tailnet client permitted to reach port 22, use `ssh matyas@donnager` (or its Tailscale IP if MagicDNS is unavailable).
+
+For Teleport, repeat the Behemoth key-generation command above using `/keys/donnager-teleport.key`. Set `deployment.teleportEnrollmentPublicKeys.donnager` in `modules/hosts/tycho/default.nix` to the printed public key and encrypt the private key under `donnager-teleport-enrollment-key` in Tycho's SOPS file. Without the public key the agent stays disabled. Deploy Tycho with both changes, restart Behemoth to apply the `donnager-node` resource, then restart Donnager to load its credential. Verify `tsh ls` and `tsh ssh matyas@donnager`.
+
 ## Anderson, Thoth, and Tycho
 
 Use the same procedure with a distinct keypair for each machine. Set the

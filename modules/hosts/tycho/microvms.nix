@@ -10,6 +10,7 @@ in
       machines = {
         anderson = config.microvm.vms.anderson.config.config;
         behemoth = config.microvm.vms.behemoth.config.config;
+        donnager = config.microvm.vms.donnager.config.config;
         thoth = config.microvm.vms.thoth.config.config;
         tycho = config;
       };
@@ -153,7 +154,17 @@ in
         };
       };
 
+      boot.extraModprobeConfig = "options kvm_intel nested=1";
       microvm.vms = {
+        donnager.config = { config, lib, ... }: {
+          imports = [ flakeConfig.flake.modules.nixos.donnager (vmEnrollment "donnager") ];
+          deployment.teleport-node.proxyServer = proxyServer;
+          systemd.network.networks.lan.domains = lib.mkIf config.services.teleport.enable [ "~${teleportDomain}" ];
+          services.tailscale.authKeyFile = "/run/credentials/tailscaled-autoconnect.service/tailscale-vm-oauth";
+          systemd.services.tailscaled-autoconnect.serviceConfig.ImportCredential = lib.mkIf config.services.tailscale.enable [ "tailscale-vm-oauth" ];
+          microvm.credentialFiles.tailscale-vm-oauth = lib.mkIf config.services.tailscale.enable
+            "/run/credentials/microvm@donnager.service/tailscale-vm-oauth";
+        };
         anderson.config = { config, lib, ... }: {
           imports = [ flakeConfig.flake.modules.nixos.anderson (vmEnrollment "anderson") ];
           deployment.teleport-node.proxyServer = proxyServer;
@@ -294,6 +305,14 @@ in
         "microvm@" = {
           requires = [ "dnsmasq.service" ];
           after = [ "dnsmasq.service" ];
+        };
+
+        "microvm@donnager" = lib.mkIf (machines.donnager.services.tailscale.enable || enroll "donnager") {
+          requires = [ "sops-install-secrets.service" ];
+          after = [ "sops-install-secrets.service" ];
+          serviceConfig.LoadCredential = lib.optional machines.donnager.services.tailscale.enable
+            "tailscale-vm-oauth:${config.sops.secrets.tailscale-vm-oauth.path}"
+            ++ lib.optional (enroll "donnager") (credential "donnager");
         };
 
         "microvm@anderson" = {
