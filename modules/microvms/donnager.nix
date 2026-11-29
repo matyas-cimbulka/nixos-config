@@ -15,7 +15,10 @@ in
       };
       opensandbox = {
         stateDirectory = "/var/lib/opensandbox";
-        images = [ flake.packages.x86_64-linux.opensandbox-dev ];
+        images = {
+          dev = flake.packages.x86_64-linux.opensandbox-dev;
+          personal = flake.packages.x86_64-linux.opensandbox-personal;
+        };
       };
       teleport-node.labels.type = "vm";
       cadvisor.metricsInterface = config.deployment.microvm.interfaceName;
@@ -49,8 +52,6 @@ in
     virtualisation.docker.daemon.settings.runtimes.kata.runtimeType = "${pkgs.kata-runtime}/bin/containerd-shim-kata-v2";
     systemd.services.docker.unitConfig.RequiresMountsFor = [ "/var/lib/docker" ];
     users.users.matyas.extraGroups = [ "kvm" "opensandbox-operators" ];
-    environment.etc."opensandbox/dev-image".text = let image = flake.packages.x86_64-linux.opensandbox-dev; in
-      "${image.imageName}:${image.imageTag}\n";
     environment.systemPackages = [ pkgs.kata-runtime ];
     system.stateVersion = "26.05";
   };

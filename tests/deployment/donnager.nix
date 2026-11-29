@@ -11,6 +11,13 @@ let
   };
   node = enrolled.guest "donnager";
   control = (enrolled.guest "behemoth").deployment.teleport-control-plane;
+  withoutPersonalAgent = import ./helpers.nix {
+    inherit lib;
+    host = (config.flake.nixosConfigurations.tycho.extendModules {
+      modules = [{ deployment.enablePersonalSandboxSshAgent = lib.mkForce false; }];
+    }).config;
+  };
+  agentKey = "sandbox-personal-github-key";
 in
 {
   flake.lib.deploymentTests.donnager = {
@@ -28,6 +35,40 @@ in
         && lib.hasInfix (builtins.unsafeDiscardStringContext (toString config.flake.packages.x86_64-linux.opensandbox-dev)) vm.systemd.services.opensandbox-prepare.script
         && lib.any (v: v.mountPoint == "/var/lib/opensandbox") vm.microvm.volumes
         && !(builtins.elem "docker" vm.users.users.matyas.extraGroups));
+    personal-sandbox-image = check "Donnager must publish and preload the personal image separately from the baseline image."
+      (let
+        image = vm.deployment.opensandbox.images.personal or null;
+        marker = vm.environment.etc."opensandbox/personal-image".text or null;
+      in image != null && marker == "${image.imageName}:${image.imageTag}\n"
+        && marker != vm.environment.etc."opensandbox/dev-image".text
+        && lib.hasInfix (builtins.unsafeDiscardStringContext (toString image)) vm.systemd.services.opensandbox-prepare.script);
+    personal-agent-enabled = check "Tycho must enable Donnager's personal sandbox SSH agent."
+      vm.deployment.opensandbox.sshAgent.enable;
+    personal-agent-opt-in = check "Without opt-in, Donnager must not start the agent or request its key."
+      (let disabled = withoutPersonalAgent.guest "donnager"; in
+        !(disabled.systemd.services ? sandbox-ssh-agent) && !(disabled.systemd.sockets ? sandbox-ssh-agent)
+        && !(builtins.hasAttr agentKey withoutPersonalAgent.host.sops.secrets)
+        && !(builtins.hasAttr agentKey disabled.microvm.credentialFiles));
+    personal-agent-local-socket = check "The personal agent must use a local socket restricted to its service account."
+      (let
+        socket = vm.systemd.sockets.sandbox-ssh-agent;
+        service = vm.systemd.services.sandbox-ssh-agent;
+      in socket.listenStreams == [ "/run/sandbox-ssh-agent/agent.sock" ]
+        && socket.socketConfig.SocketMode == "0600"
+        && socket.socketConfig.SocketUser == service.serviceConfig.User
+        && service.serviceConfig.User == "sandbox-ssh-agent"
+        && service.environment.SSH_AUTH_SOCK == builtins.head socket.listenStreams
+        && service.serviceConfig.PrivateNetwork
+        && builtins.elem "sandbox-ssh-agent.socket" service.requires);
+    personal-agent-credentials = check "One personal GitHub key must reach ssh-add through the trusted agent's systemd credentials."
+      (let settings = vm.systemd.services.sandbox-ssh-agent.serviceConfig; in
+        settings.ImportCredential == [ agentKey ] && builtins.length settings.ExecStartPost == 1
+        && credentialWiring {
+          vm = "donnager"; service = "sandbox-ssh-agent"; name = agentKey;
+          source = host.sops.secrets.${agentKey}.path;
+          formatPath = _: "%d/${agentKey}";
+          consumedPaths = lib.splitString " " (builtins.head settings.ExecStartPost);
+        });
     matyas-runs-osb-directly = check "Matyas must operate OpenSandbox directly without a separate sbx login."
       (!(vm.users.users ? sbx) && builtins.elem "opensandbox-operators" vm.users.users.matyas.extraGroups);
     tailnet-ssh = check "Donnager must auto-enroll as a persistent tailnet VM and accept Matyas over OpenSSH."

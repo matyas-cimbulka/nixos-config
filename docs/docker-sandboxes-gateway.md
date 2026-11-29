@@ -25,9 +25,95 @@ osb sandbox kill <sandbox-id>
 
 Before killing the sandbox, from a separate administrative session identify the workload using `sudo docker ps` and run `sudo docker inspect --format '{{.HostConfig.Runtime}}' <workload-container-id>`; expect `kata`. The control-plane container is not the workload. Verify that neither port 8080 nor the workload's published execution port is reachable from another guest. Do not give workloads the Docker socket, operator environment file, or membership in the operator group.
 
-`modules/packages/opensandbox-dev.pkgs.nix` defines the image with `dockerTools.buildLayeredImage`. Edit the Nix package list to change its tools. Its tag derives from the build, so a new build does not overwrite the environment of a running sandbox. For another environment, export another image from `modules/packages/opensandbox.nix` and include it in `deployment.opensandbox.images` in Donnager's profile. Deployment loads each archive into Donnager's Docker daemon; no push or registry login is required. New images apply to newly created sandboxes, not existing ones.
+`modules/packages/opensandbox-dev.pkgs.nix` defines the image with `dockerTools.buildLayeredImage`. Edit the Nix package list to change its tools. Its tag derives from the build, so a new build does not overwrite the environment of a running sandbox. For another environment, export another image from `modules/packages/opensandbox.nix` and give it a name in `deployment.opensandbox.images` in Donnager's profile. Deployment loads each archive into Donnager's Docker daemon and publishes its tag in `/etc/opensandbox/<name>-image`; no push or registry login is required. New images apply to newly created sandboxes, not existing ones.
 
 `/var/lib/opensandbox` is separate persistent storage for SQLite, the locally generated management key and allowlisted workspaces. Back it up and size it for the projects you plan to mount; the first smoke test uses no bind mounts. `osb` reads the key as a trusted operator, independently of the Docker group. A management key is not an inference credential and must not be given to agents.
+
+### Personal development image
+
+`/etc/opensandbox/personal-image` selects the non-root `matyas` image with Git,
+Jujutsu, OpenSSH, TUIOS, and Pi. A profile selects an image; each create call
+starts a new Kata sandbox. Use a different task label and a different workspace
+for concurrent sessions. The image alone does not provision Teleport, workspace
+persistence, GitHub authentication, signing, or Pi inference.
+
+After deploying, on Donnager:
+
+```sh
+osb sandbox create --image "$(cat /etc/opensandbox/personal-image)" \
+  --metadata profile=personal --metadata task=nixos-config \
+  --entrypoint /bin/sleep --entrypoint infinity --timeout 30m -o json
+osb terminal <sandbox-id>
+# Expect uid 1000. Check: git --version; jj --version; pi --version; tuios
+# When finished: osb sandbox kill <sandbox-id> (from Donnager)
+```
+
+For persistent data, bind only that task's directory from
+`/var/lib/opensandbox/workspaces`, owned by UID/GID 1000, to `/workspace`.
+The existing OpenSandbox volume holds only 1 GiB, including management state;
+size it for real work before keeping multiple checkouts there.
+
+#### Personal skills
+
+The [skills marketplace](https://github.com/matyascimbulka/skills) needs GitHub
+credentials to fetch. Don't give those to the Nix builder or copy the private
+checkout into the image. From an already authorized local clone, review the
+revision and export only the desired plugin skill directories (not the
+marketplace manifests or `.git`). For example, run this **from the skills clone**
+to import the personal subset of `ea45c5b16b53dc28eab94dec674d51f450e81ede`:
+
+```sh
+git archive ea45c5b16b53dc28eab94dec674d51f450e81ede \
+  plugins/design/skills plugins/engineering/skills \
+  plugins/personal-workflows/skills plugins/ponytail/skills |
+  ssh matyas@donnager 'set -e
+    dir=/var/lib/opensandbox/workspaces/personal-skills-ea45c5b
+    sudo -n mkdir -m 0755 "$dir"
+    sudo -n tar --no-same-owner --no-same-permissions -xf - -C "$dir"'
+```
+
+On Donnager, save the following as `personal-skills-volumes.json` and pass
+`--volumes-file personal-skills-volumes.json` to the create command. Verify Pi
+finds a known skill such as `/skill:grill-me` once a provider is configured.
+
+```json
+[
+  {
+    "name": "personal-skills",
+    "host": { "path": "/var/lib/opensandbox/workspaces/personal-skills-ea45c5b" },
+    "mountPath": "/home/matyas/.agents/skills",
+    "readOnly": true
+  }
+]
+```
+
+#### Personal SSH agent on Donnager
+
+Generate one dedicated Ed25519 key for GitHub authentication and commit
+signing. Register the same public key twice, as an **Authentication Key** and
+as a **Signing Key**, on the GitHub account that accesses this repo.
+The service starts unattended, so use a key without a passphrase and protect
+the private key with SOPS. On a trusted machine, run
+`sops modules/hosts/tycho/sops.yaml` and add the complete OpenSSH private key
+under `sandbox-personal-github-key` as a YAML block scalar (`|`), with its line
+breaks preserved.
+
+Set `deployment.enablePersonalSandboxSshAgent = true;` in
+`modules/hosts/tycho/default.nix` only after the entry is encrypted. Deploy
+Tycho and restart Donnager so the MicroVM receives the new boot credential.
+Check that the agent lists only the expected fingerprint from an administrative
+session on Donnager:
+
+```sh
+systemctl status sandbox-ssh-agent.service sandbox-ssh-agent.socket
+sudo env SSH_AUTH_SOCK=/run/sandbox-ssh-agent/agent.sock ssh-add -l
+```
+
+The `0600` socket is local to Donnager and the service has no network listener.
+The sandbox does **not** have access yet. Don't expose the socket over plain
+TCP or mount the credential directory into a sandbox. An authenticated,
+instance-scoped connection across Kata and Git/Jujutsu signing configuration
+are separate steps.
 
 ### Deferred alternative: run Kata directly on Tycho
 

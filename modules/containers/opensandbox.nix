@@ -5,6 +5,8 @@ let cli = config.flake.packages.x86_64-linux.opensandbox-cli; in {
       cfg = config.deployment.opensandbox;
       state = cfg.stateDirectory;
       keyFile = "${state}/operator.env";
+      agentUnit = "sandbox-ssh-agent";
+      agentSocket = "/run/${agentUnit}/agent.sock";
       settings = builtins.toFile "opensandbox.toml" ''
         [server]
         host = "127.0.0.1"
@@ -32,7 +34,17 @@ let cli = config.flake.packages.x86_64-linux.opensandbox-cli; in {
     in {
       options.deployment.opensandbox = {
         stateDirectory = lib.mkOption { type = lib.types.strMatching "/[a-zA-Z0-9/_-]+"; description = "Root-owned persistent directory for service state and workspaces."; };
-        images = lib.mkOption { type = lib.types.listOf lib.types.package; description = "Local dockerTools image archives to load before the server starts."; };
+        images = lib.mkOption {
+          type = lib.types.attrsOf lib.types.package;
+          description = "Named local dockerTools images to preload and publish as /etc/opensandbox/<name>-image.";
+        };
+        sshAgent = {
+          enable = lib.mkEnableOption "the trusted-side sandbox SSH agent";
+          keyCredentials = lib.mkOption {
+            type = lib.types.nonEmptyListOf (lib.types.strMatching "[A-Za-z0-9][A-Za-z0-9_-]*");
+            description = "Systemd credential names for private keys delivered to the runner at boot.";
+          };
+        };
       };
       config = {
         assertions = [{
@@ -40,8 +52,27 @@ let cli = config.flake.packages.x86_64-linux.opensandbox-cli; in {
             && config.virtualisation.docker.daemon.settings.runtimes ? kata;
           message = "OpenSandbox requires Docker Engine, the Docker OCI backend and a registered kata runtime.";
         }];
-        users.groups.opensandbox-operators = {};
-        environment.etc."opensandbox/config.toml".source = settings;
+        users = {
+          groups.opensandbox-operators = {};
+          groups.${agentUnit} = lib.mkIf cfg.sshAgent.enable {};
+          users.${agentUnit} = lib.mkIf cfg.sshAgent.enable {
+            isSystemUser = true;
+            group = agentUnit;
+          };
+        };
+        systemd.sockets.${agentUnit} = lib.mkIf cfg.sshAgent.enable {
+          description = "Local socket for the trusted sandbox SSH agent";
+          listenStreams = [ agentSocket ];
+          socketConfig = {
+            SocketUser = agentUnit;
+            SocketGroup = agentUnit;
+            SocketMode = "0600";
+          };
+        };
+        environment.etc = { "opensandbox/config.toml".source = settings; }
+          // lib.mapAttrs' (name: image: lib.nameValuePair "opensandbox/${name}-image" {
+            text = "${image.imageName}:${image.imageTag}\n";
+          }) cfg.images;
         environment.systemPackages = [ (pkgs.writeShellScriptBin "osb" ''
           set -eu
           # This root-owned file is also Docker's environment file; never trace its contents.
@@ -56,6 +87,30 @@ let cli = config.flake.packages.x86_64-linux.opensandbox-cli; in {
           volumes = [ "/etc/opensandbox/config.toml:/etc/opensandbox/config.toml:ro" "/var/run/docker.sock:/var/run/docker.sock" "${state}/db:/state" "${state}/workspaces:${state}/workspaces" ];
         };
         systemd.services = {
+          ${agentUnit} = lib.mkIf cfg.sshAgent.enable {
+            description = "Trusted sandbox SSH agent";
+            wantedBy = [ "multi-user.target" ];
+            requires = [ "${agentUnit}.socket" ];
+            after = [ "${agentUnit}.socket" ];
+            environment = {
+              SSH_AUTH_SOCK = agentSocket;
+              SSH_ASKPASS_REQUIRE = "never";
+            };
+            serviceConfig = {
+              Type = "exec";
+              User = agentUnit;
+              Group = agentUnit;
+              ImportCredential = cfg.sshAgent.keyCredentials;
+              ExecStart = ''${pkgs.openssh}/bin/ssh-agent -D -P ""'';
+              ExecStartPost = map (name: "${pkgs.openssh}/bin/ssh-add -q %d/${name}") cfg.sshAgent.keyCredentials;
+              TimeoutStartSec = "15s";
+              PrivateNetwork = true;
+              ProtectSystem = "strict";
+              ProtectHome = true;
+              NoNewPrivileges = true;
+              UMask = "0077";
+            };
+          };
           opensandbox-prepare = {
             requires = [ "docker.service" ];
             after = [ "docker.service" ];
@@ -74,7 +129,7 @@ let cli = config.flake.packages.x86_64-linux.opensandbox-cli; in {
                 chmod 0440 ${keyFile}.new
                 mv -T ${keyFile}.new ${keyFile}
               fi
-              ${lib.concatMapStringsSep "\n" (image: "docker image load --input ${image}") cfg.images}
+              ${lib.concatMapStringsSep "\n" (image: "docker image load --input ${image}") (lib.attrValues cfg.images)}
             '';
           };
           docker-opensandbox = {

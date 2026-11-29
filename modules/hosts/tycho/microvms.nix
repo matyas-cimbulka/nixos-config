@@ -76,6 +76,8 @@ in
       privateKeyFile = "/run/credentials/teleport.service/teleport-join-key";
       teleportDomain = machines.behemoth.deployment.teleport-control-plane.domain;
       proxyServer = "${teleportDomain}:443";
+      personalAgentKey = "sandbox-personal-github-key";
+      personalAgentEnabled = machines.donnager.deployment.opensandbox.sshAgent.enable;
       matrixOidcCredential = "synapse-oidc-client-secret";
       tunnelCredential = "cloudflare-tunnel-token";
       tunnelEnabled = machines.anderson.deployment.cloudflare-tunnel.enable;
@@ -104,6 +106,7 @@ in
     in
     {
       options.deployment.enableGrafanaMcp = lib.mkEnableOption "the Grafana MCP deployment on Thoth";
+      options.deployment.enablePersonalSandboxSshAgent = lib.mkEnableOption "the personal sandbox SSH agent on Donnager";
       options.deployment.grafanaHookshotPublicKey = lib.mkOption {
         type = lib.types.nullOr (lib.types.strMatching "ssh-ed25519 [A-Za-z0-9+/]+={0,2}");
         default = null;
@@ -136,6 +139,7 @@ in
           grafana-oidc-client-secret = { };
           grafana-mcp-token = lib.mkIf grafanaMcpEnabled { };
           ${hookshotKey} = lib.mkIf hookshotEnabled { };
+          ${personalAgentKey} = lib.mkIf personalAgentEnabled { };
         } // lib.mapAttrs' (name: _: lib.nameValuePair (secretName name) (lib.mkIf (enroll name) {})) machines;
         templates = {
           "cloudflare-dns.env" = {
@@ -158,12 +162,21 @@ in
       microvm.vms = {
         donnager.config = { config, lib, ... }: {
           imports = [ flakeConfig.flake.modules.nixos.donnager (vmEnrollment "donnager") ];
-          deployment.teleport-node.proxyServer = proxyServer;
+          deployment = {
+            teleport-node.proxyServer = proxyServer;
+            opensandbox.sshAgent = {
+              enable = machines.tycho.deployment.enablePersonalSandboxSshAgent;
+              keyCredentials = [ personalAgentKey ];
+            };
+          };
           systemd.network.networks.lan.domains = lib.mkIf config.services.teleport.enable [ "~${teleportDomain}" ];
           services.tailscale.authKeyFile = "/run/credentials/tailscaled-autoconnect.service/tailscale-vm-oauth";
           systemd.services.tailscaled-autoconnect.serviceConfig.ImportCredential = lib.mkIf config.services.tailscale.enable [ "tailscale-vm-oauth" ];
-          microvm.credentialFiles.tailscale-vm-oauth = lib.mkIf config.services.tailscale.enable
-            "/run/credentials/microvm@donnager.service/tailscale-vm-oauth";
+          microvm.credentialFiles = {
+            tailscale-vm-oauth = lib.mkIf config.services.tailscale.enable "/run/credentials/microvm@donnager.service/tailscale-vm-oauth";
+            ${personalAgentKey} = lib.mkIf config.deployment.opensandbox.sshAgent.enable
+              "/run/credentials/microvm@donnager.service/${personalAgentKey}";
+          };
         };
         anderson.config = { config, lib, ... }: {
           imports = [ flakeConfig.flake.modules.nixos.anderson (vmEnrollment "anderson") ];
@@ -307,12 +320,13 @@ in
           after = [ "dnsmasq.service" ];
         };
 
-        "microvm@donnager" = lib.mkIf (machines.donnager.services.tailscale.enable || enroll "donnager") {
+        "microvm@donnager" = lib.mkIf (machines.donnager.services.tailscale.enable || enroll "donnager" || personalAgentEnabled) {
           requires = [ "sops-install-secrets.service" ];
           after = [ "sops-install-secrets.service" ];
           serviceConfig.LoadCredential = lib.optional machines.donnager.services.tailscale.enable
             "tailscale-vm-oauth:${config.sops.secrets.tailscale-vm-oauth.path}"
-            ++ lib.optional (enroll "donnager") (credential "donnager");
+            ++ lib.optional (enroll "donnager") (credential "donnager")
+            ++ lib.optional personalAgentEnabled "${personalAgentKey}:${config.sops.secrets.${personalAgentKey}.path}";
         };
 
         "microvm@anderson" = {
