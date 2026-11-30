@@ -7,6 +7,26 @@ let cli = config.flake.packages.x86_64-linux.opensandbox-cli; in {
       keyFile = "${state}/operator.env";
       agentUnit = "sandbox-ssh-agent";
       agentSocket = "/run/${agentUnit}/agent.sock";
+      osb = pkgs.writeShellScriptBin "osb" ''
+        set -eu
+        # This root-owned file is also Docker's environment file; never trace its contents.
+        source ${keyFile}
+        export OPEN_SANDBOX_API_KEY="$OPENSANDBOX_SERVER_API_KEY" OPEN_SANDBOX_DOMAIN=127.0.0.1:8080
+        exec ${cli}/bin/osb "$@"
+      '';
+      enrollment = cfg.personalTeleport;
+      personalCreate = pkgs.writeShellApplication {
+        name = "osb-personal-create";
+        runtimeInputs = [ osb pkgs.coreutils pkgs.curl pkgs.jq config.virtualisation.docker.package ];
+        runtimeEnv = {
+          TELEPORT_PROXY = enrollment.proxyServer;
+          ISSUER_URL = enrollment.issuerUrl;
+        };
+        text = builtins.readFile ../../scripts/osb-personal-create.sh;
+      };
+      personalLauncher = pkgs.writeShellScriptBin "osb-personal" ''
+        exec /run/wrappers/bin/sudo -n -- ${personalCreate}/bin/osb-personal-create "$@"
+      '';
       settings = builtins.toFile "opensandbox.toml" ''
         [server]
         host = "127.0.0.1"
@@ -38,6 +58,22 @@ let cli = config.flake.packages.x86_64-linux.opensandbox-cli; in {
           type = lib.types.attrsOf lib.types.package;
           description = "Named local dockerTools images to preload and publish as /etc/opensandbox/<name>-image.";
         };
+        personalTeleport = lib.mkOption {
+          type = lib.types.nullOr (lib.types.submodule {
+            options = {
+              proxyServer = lib.mkOption {
+                type = lib.types.nonEmptyStr;
+                description = "Teleport proxy host:port.";
+              };
+              issuerUrl = lib.mkOption {
+                type = lib.types.strMatching "https://[a-z0-9.-]+:[0-9]+";
+                description = "Private HTTPS enrollment issuer, authenticated with the runner's boot credentials.";
+              };
+            };
+          });
+          default = null;
+          description = "Enrollment settings for personal sandboxes; null disables the managed launcher.";
+        };
         sshAgent = {
           enable = lib.mkEnableOption "the trusted-side sandbox SSH agent";
           keyCredentials = lib.mkOption {
@@ -51,6 +87,9 @@ let cli = config.flake.packages.x86_64-linux.opensandbox-cli; in {
           assertion = config.virtualisation.docker.enable && config.virtualisation.oci-containers.backend == "docker"
             && config.virtualisation.docker.daemon.settings.runtimes ? kata;
           message = "OpenSandbox requires Docker Engine, the Docker OCI backend and a registered kata runtime.";
+        } {
+          assertion = enrollment == null || cfg.images ? personal;
+          message = "OpenSandbox's personal Teleport launcher requires a personal image.";
         }];
         users = {
           groups.opensandbox-operators = {};
@@ -73,13 +112,7 @@ let cli = config.flake.packages.x86_64-linux.opensandbox-cli; in {
           // lib.mapAttrs' (name: image: lib.nameValuePair "opensandbox/${name}-image" {
             text = "${image.imageName}:${image.imageTag}\n";
           }) cfg.images;
-        environment.systemPackages = [ (pkgs.writeShellScriptBin "osb" ''
-          set -eu
-          # This root-owned file is also Docker's environment file; never trace its contents.
-          source ${keyFile}
-          export OPEN_SANDBOX_API_KEY="$OPENSANDBOX_SERVER_API_KEY" OPEN_SANDBOX_DOMAIN=127.0.0.1:8080
-          exec ${cli}/bin/osb "$@"
-        '') ];
+        environment.systemPackages = [ osb ] ++ lib.optional (enrollment != null) personalLauncher;
         virtualisation.oci-containers.containers.opensandbox = {
           image = "opensandbox/server:release-1.2.1@sha256:07f9b39adb8cadf68357dd1b86367068210e960fc4cb50e11b75176387557ea7";
           extraOptions = [ "--network=host" ];

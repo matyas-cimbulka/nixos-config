@@ -8,7 +8,7 @@ in {
     opensandbox-personal = devImage.override {
       imageName = "donnager/dev-personal";
       user = "matyas";
-      extraPackages = with pkgs; [ dockerTools.binSh jujutsu openssh tuios pi-coding-agent ];
+      extraPackages = with pkgs; [ dockerTools.binSh jujutsu openssh tuios pi-coding-agent teleport ];
     };
     opensandbox-cli = pkgs.callPackage ./opensandbox-cli.pkgs.nix {};
   };

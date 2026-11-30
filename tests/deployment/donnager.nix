@@ -46,6 +46,29 @@ in
       (lib.all (image: let env = image.imageConfig.Env or []; in
         builtins.elem "TERM=xterm-256color" env && builtins.elem "TERMINFO_DIRS=/share/terminfo" env)
         (lib.attrValues vm.deployment.opensandbox.images));
+    personal-sandbox-teleport-launcher = check "Donnager must publish both the operator and privileged enrollment commands, wired to Teleport."
+      (let
+        enrollment = vm.deployment.opensandbox.personalTeleport or {};
+        packages = map lib.getName vm.environment.systemPackages;
+      in (enrollment.proxyServer or null) == vm.deployment.teleport-node.proxyServer
+        && (enrollment.issuerUrl or null) == "https://behemoth.internal.cimbulka.net:9443"
+        && builtins.elem "osb-personal" packages);
+    personal-sandbox-machine-credentials = check "Tycho must wire generated credentials to the Donnager client and Behemoth issuer."
+      (let
+        broker = guest "behemoth";
+        name = "sandbox-enrollment-pki";
+        wired = machine: credential:
+          let unit = host.systemd.services."microvm@${machine}"; in
+          builtins.elem "${name}.service" unit.requires
+          && builtins.elem "${name}.service" unit.after
+          && lib.any (lib.hasPrefix "${credential}:/run/${name}/") unit.serviceConfig.LoadCredential
+          && (guest machine).microvm.credentialFiles.${credential} == "/run/credentials/microvm@${machine}.service/${credential}";
+        clientCredentials = [ "sandbox-issuer-ca" "sandbox-runner-cert" "sandbox-runner-key" ];
+        issuerCredentials = [ "sandbox-issuer-ca" "sandbox-issuer-cert" "sandbox-issuer-key" ];
+      in host.systemd.services ? ${name}
+        && lib.all (wired "donnager") clientCredentials && lib.all (wired "behemoth") issuerCredentials
+        && broker.systemd.services.sandbox-token-issuer.serviceConfig.ImportCredential == issuerCredentials
+        && builtins.elem 9443 broker.networking.firewall.interfaces.lan0.allowedTCPPorts);
     personal-agent-enabled = check "Tycho must enable Donnager's personal sandbox SSH agent."
       vm.deployment.opensandbox.sshAgent.enable;
     personal-agent-opt-in = check "Without opt-in, Donnager must not start the agent or request its key."

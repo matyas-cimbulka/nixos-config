@@ -60,6 +60,22 @@
           default = [];
           description = "Public Teleport resources applied at startup. Do not include secrets.";
         };
+        sandboxIssuer = lib.mkOption {
+          type = lib.types.nullOr (lib.types.submodule {
+            options = {
+              interface = lib.mkOption {
+                type = lib.types.nonEmptyStr;
+                description = "Management interface allowed to reach the sandbox issuer.";
+              };
+              port = lib.mkOption {
+                type = lib.types.port;
+                description = "Private mTLS port for Node-only enrollment.";
+              };
+            };
+          });
+          default = null;
+          description = "Enable the private sandbox enrollment issuer.";
+        };
         dataVolume = lib.mkOption {
           type = lib.types.str;
           description = "Docker volume name or host directory for persistent Teleport state.";
@@ -100,7 +116,28 @@
             "traefik.http.services.teleport-control-plane.loadbalancer.serverstransport" = "teleport-control-plane@file";
           };
         };
-      } ] ++ lib.optionals hasTraefikTransport [ (lib.mkIf traefikIntegrationEnabled {
+      } (lib.mkIf (cfg.sandboxIssuer != null) {
+        networking.firewall.interfaces.${cfg.sandboxIssuer.interface}.allowedTCPPorts = [ cfg.sandboxIssuer.port ];
+        systemd.services.sandbox-token-issuer = {
+          description = "Private Teleport Node token issuer for OpenSandbox";
+          wantedBy = [ "multi-user.target" ];
+          after = [ "${containers.teleport-control-plane.serviceName}.service" ];
+          requires = [ "${containers.teleport-control-plane.serviceName}.service" ];
+          environment = {
+            DOCKER = "${config.virtualisation.docker.package}/bin/docker";
+            ISSUER_PORT = toString cfg.sandboxIssuer.port;
+          };
+          serviceConfig = {
+            ImportCredential = [ "sandbox-issuer-ca" "sandbox-issuer-cert" "sandbox-issuer-key" ];
+            ExecStart = "${pkgs.python3}/bin/python3 ${../../scripts/sandbox-token-issuer.py}";
+            NoNewPrivileges = true;
+            ProtectSystem = "strict";
+            ProtectHome = true;
+            PrivateTmp = true;
+            Restart = "on-failure";
+          };
+        };
+      }) ] ++ lib.optionals hasTraefikTransport [ (lib.mkIf traefikIntegrationEnabled {
         deployment.traefik.dynamicConfig.http.serversTransports.teleport-control-plane = {
           serverName = cfg.domain;
           rootCAs = [ trustFile ];

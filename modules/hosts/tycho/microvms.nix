@@ -4,7 +4,7 @@ let
 in
 {
   flake.modules.nixos.tycho-microvms =
-    { config, lib, ... }:
+    { config, lib, pkgs, ... }:
     let
       publicKeys = config.deployment.teleportEnrollmentPublicKeys;
       machines = {
@@ -76,6 +76,16 @@ in
       privateKeyFile = "/run/credentials/teleport.service/teleport-join-key";
       teleportDomain = machines.behemoth.deployment.teleport-control-plane.domain;
       proxyServer = "${teleportDomain}:443";
+      issuerEnabled = config.deployment.enableSandboxTeleport;
+      issuerHost = "behemoth.internal.cimbulka.net";
+      issuerPort = 9443;
+      pkiUnit = "sandbox-enrollment-pki";
+      pkiPath = "/run/${pkiUnit}";
+      runnerCredentials = [ "sandbox-issuer-ca" "sandbox-runner-cert" "sandbox-runner-key" ];
+      issuerCredentials = [ "sandbox-issuer-ca" "sandbox-issuer-cert" "sandbox-issuer-key" ];
+      loadPki = names: lib.optionals issuerEnabled (map (name: "${name}:${pkiPath}/keys/${name}") names);
+      forwardPki = vm: names: lib.optionalAttrs issuerEnabled (lib.genAttrs names (name:
+        "/run/credentials/microvm@${vm}.service/${name}"));
       personalAgentKey = "sandbox-personal-github-key";
       personalAgentEnabled = machines.donnager.deployment.opensandbox.sshAgent.enable;
       matrixOidcCredential = "synapse-oidc-client-secret";
@@ -107,6 +117,7 @@ in
     {
       options.deployment.enableGrafanaMcp = lib.mkEnableOption "the Grafana MCP deployment on Thoth";
       options.deployment.enablePersonalSandboxSshAgent = lib.mkEnableOption "the personal sandbox SSH agent on Donnager";
+      options.deployment.enableSandboxTeleport = lib.mkEnableOption "machine-authenticated Teleport enrollment for OpenSandbox";
       options.deployment.grafanaHookshotPublicKey = lib.mkOption {
         type = lib.types.nullOr (lib.types.strMatching "ssh-ed25519 [A-Za-z0-9+/]+={0,2}");
         default = null;
@@ -164,6 +175,10 @@ in
           imports = [ flakeConfig.flake.modules.nixos.donnager (vmEnrollment "donnager") ];
           deployment = {
             teleport-node.proxyServer = proxyServer;
+            opensandbox.personalTeleport = lib.mkIf issuerEnabled {
+              inherit proxyServer;
+              issuerUrl = "https://${issuerHost}:${toString issuerPort}";
+            };
             opensandbox.sshAgent = {
               enable = machines.tycho.deployment.enablePersonalSandboxSshAgent;
               keyCredentials = [ personalAgentKey ];
@@ -176,7 +191,7 @@ in
             tailscale-vm-oauth = lib.mkIf config.services.tailscale.enable "/run/credentials/microvm@donnager.service/tailscale-vm-oauth";
             ${personalAgentKey} = lib.mkIf config.deployment.opensandbox.sshAgent.enable
               "/run/credentials/microvm@donnager.service/${personalAgentKey}";
-          };
+          } // forwardPki "donnager" runnerCredentials;
         };
         anderson.config = { config, lib, ... }: {
           imports = [ flakeConfig.flake.modules.nixos.anderson (vmEnrollment "anderson") ];
@@ -210,6 +225,10 @@ in
             traefik.environmentFile = "/run/credentials/docker-traefik.service/cloudflare-dns.env";
             pocket-id.environmentFile = "/run/credentials/docker-pocket-id.service/pocket-id.env";
             mas.clientSecretFile = "/run/credentials/docker-mas.service/${matrixOidcCredential}";
+            teleport-control-plane.sandboxIssuer = lib.mkIf issuerEnabled {
+              interface = config.deployment.microvm.interfaceName;
+              port = issuerPort;
+            };
             teleport-control-plane.startupResources = [{
               kind = "role";
               version = "v7";
@@ -242,7 +261,7 @@ in
             "cloudflare-dns.env" = "/run/credentials/microvm@behemoth.service/cloudflare-dns.env";
             "pocket-id.env" = "/run/credentials/microvm@behemoth.service/pocket-id.env";
             ${matrixOidcCredential} = "/run/credentials/microvm@behemoth.service/${matrixOidcCredential}";
-          };
+          } // forwardPki "behemoth" issuerCredentials;
         };
 
         thoth.config = { config, lib, ... }: let
@@ -309,6 +328,45 @@ in
       };
 
       systemd.services = {
+        ${pkiUnit} = lib.mkIf issuerEnabled {
+          description = "Generate private boot credentials for sandbox enrollment";
+          path = [ pkgs.openssl ];
+          restartIfChanged = false;
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            RuntimeDirectory = pkiUnit;
+            RuntimeDirectoryMode = "0700";
+            RuntimeDirectoryPreserve = "yes";
+            UMask = "0077";
+          };
+          script = ''
+            cd ${pkiPath}
+            if test -d keys; then exit 0; fi
+            stage=$(mktemp -d "$PWD/keys.XXXXXXXX")
+            trap 'rm -rf "$stage"' EXIT
+            cd "$stage"
+            openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 \
+              -subj /CN=SandboxEnrollmentCA -addext basicConstraints=critical,CA:TRUE \
+              -addext keyUsage=critical,keyCertSign -keyout ca.key -out sandbox-issuer-ca
+            make_leaf() {
+              name=$1
+              subject=$2
+              extension=$3
+              openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc \
+                -subj "/CN=$subject" -keyout "sandbox-$name-key" -out request.csr
+              printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n%s\n' "$extension" > leaf.ext
+              openssl x509 -req -in request.csr -CA sandbox-issuer-ca -CAkey ca.key \
+                -set_serial "0x$(openssl rand -hex 16)" -days 3650 -extfile leaf.ext -out "sandbox-$name-cert"
+            }
+            make_leaf issuer ${lib.escapeShellArg issuerHost} $'extendedKeyUsage=serverAuth\nsubjectAltName=DNS:${issuerHost}'
+            make_leaf runner donnager 'extendedKeyUsage=clientAuth'
+            rm ca.key request.csr leaf.ext
+            cd ..
+            mv "$stage" keys
+          '';
+        };
+
         teleport = lib.mkIf (enroll "tycho") {
           requires = [ "sops-install-secrets.service" ];
           after = [ "sops-install-secrets.service" ];
@@ -320,13 +378,14 @@ in
           after = [ "dnsmasq.service" ];
         };
 
-        "microvm@donnager" = lib.mkIf (machines.donnager.services.tailscale.enable || enroll "donnager" || personalAgentEnabled) {
-          requires = [ "sops-install-secrets.service" ];
-          after = [ "sops-install-secrets.service" ];
+        "microvm@donnager" = lib.mkIf (machines.donnager.services.tailscale.enable || enroll "donnager" || personalAgentEnabled || issuerEnabled) {
+          requires = [ "sops-install-secrets.service" ] ++ lib.optional issuerEnabled "${pkiUnit}.service";
+          after = [ "sops-install-secrets.service" ] ++ lib.optional issuerEnabled "${pkiUnit}.service";
           serviceConfig.LoadCredential = lib.optional machines.donnager.services.tailscale.enable
             "tailscale-vm-oauth:${config.sops.secrets.tailscale-vm-oauth.path}"
             ++ lib.optional (enroll "donnager") (credential "donnager")
-            ++ lib.optional personalAgentEnabled "${personalAgentKey}:${config.sops.secrets.${personalAgentKey}.path}";
+            ++ lib.optional personalAgentEnabled "${personalAgentKey}:${config.sops.secrets.${personalAgentKey}.path}"
+            ++ loadPki runnerCredentials;
         };
 
         "microvm@anderson" = {
@@ -339,15 +398,15 @@ in
         };
 
         "microvm@behemoth" = {
-          requires = [ "sops-install-secrets.service" ];
-          after = [ "sops-install-secrets.service" ];
+          requires = [ "sops-install-secrets.service" ] ++ lib.optional issuerEnabled "${pkiUnit}.service";
+          after = [ "sops-install-secrets.service" ] ++ lib.optional issuerEnabled "${pkiUnit}.service";
 
           serviceConfig.LoadCredential = [
             "tailscale-vm-oauth:${config.sops.secrets.tailscale-vm-oauth.path}"
             "cloudflare-dns.env:${config.sops.templates."cloudflare-dns.env".path}"
             "pocket-id.env:${config.sops.templates."pocket-id.env".path}"
             "${matrixOidcCredential}:${config.sops.secrets.${matrixOidcCredential}.path}"
-          ] ++ lib.optional (enroll "behemoth") (credential "behemoth");
+          ] ++ lib.optional (enroll "behemoth") (credential "behemoth") ++ loadPki issuerCredentials;
         };
 
         "microvm@thoth" = {

@@ -34,10 +34,40 @@ Before killing the sandbox, from a separate administrative session identify the 
 `/etc/opensandbox/personal-image` selects the non-root `matyas` image with Git,
 Jujutsu, OpenSSH, TUIOS, and Pi. A profile selects an image; each create call
 starts a new Kata sandbox. Use a different task label and a different workspace
-for concurrent sessions. The image alone does not provision Teleport, workspace
+for concurrent sessions. The image alone does not provision workspace
 persistence, GitHub authentication, signing, or Pi inference.
 
-After deploying, on Donnager:
+#### Create a Teleport-enrolled sandbox
+
+After deploying Tycho, restart **Behemoth and Donnager** so both receive their
+boot credentials. Connect to Donnager as `matyas` and run:
+
+```sh
+osb-personal nixos-config 2h
+```
+
+No extra login or manually provisioned credential is needed. The wrapper uses
+local `sudo` on Donnager to create the sandbox and contact Behemoth's private
+mTLS issuer. Tycho generates the client and server credentials at runtime and
+passes only the required credential files to each VM. The issuer offers a
+short-lived Node-only token, a sandbox registration check, and revocation of
+its own issued tokens. It does not accept arbitrary `tctl` commands.
+
+The wrapper starts a root-owned Teleport SSH Service inside the Kata workload,
+waits for the node to register, and prints the `tsh ssh` command to run from
+your usual client. Registration is not a user login check. The sandbox gets
+neither the runner's machine credential nor an admin identity. Raw
+`osb sandbox create` does not perform this enrollment.
+
+For an acceptance test, create two distinct tasks and check that both `sbx-…`
+nodes appear in `tsh ls`. Kill one via `osb sandbox kill <sandbox-id>` on
+Donnager and check that the other still accepts SSH. The killed or expired
+sandbox stops sending heartbeats; its listing can linger until the Teleport
+node lease expires. Use `none` instead of `2h` for manual sandbox cleanup.
+
+#### Raw image smoke test
+
+For a shell-only smoke test without Teleport, run on Donnager:
 
 ```sh
 osb sandbox create --image "$(cat /etc/opensandbox/personal-image)" \
