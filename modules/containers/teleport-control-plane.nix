@@ -19,7 +19,7 @@
         after = [ "teleport-origin-tls.service" ];
       };
       # Teleport accepts JSON as YAML; toFile keeps the non-secret config directly inspectable.
-      configFile = builtins.toFile "teleport.yaml" (builtins.toJSON {
+      configFile = builtins.toFile "teleport.yaml" (builtins.toJSON ({
         version = "v3";
         auth_service = {
           enabled = true;
@@ -42,7 +42,9 @@
           https_keypairs = [{ cert_file = "/etc/teleport/origin/cert.pem"; key_file = "/etc/teleport/origin/key.pem"; }];
         };
         ssh_service.enabled = false;
-      });
+      } // lib.optionalAttrs (cfg.apps != []) {
+        app_service = { enabled = true; inherit (cfg) apps; };
+      }));
     in
     {
       options.deployment.teleport-control-plane = {
@@ -59,6 +61,11 @@
           type = lib.types.listOf (lib.types.attrsOf (pkgs.formats.json {}).type);
           default = [];
           description = "Public Teleport resources applied at startup. Do not include secrets.";
+        };
+        apps = lib.mkOption {
+          type = lib.types.listOf (lib.types.attrsOf (pkgs.formats.json {}).type);
+          default = [];
+          description = "Applications served by the control plane's App Service, reachable over its Docker networks.";
         };
         dataVolume = lib.mkOption {
           type = lib.types.str;

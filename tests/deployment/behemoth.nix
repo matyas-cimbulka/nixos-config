@@ -55,6 +55,24 @@ in
         && lib.hasInfix "SMTP_PASSWORD=${host.sops.placeholder.pocket-id-smtp-password}" host.sops.templates."pocket-id.env".content
         && host.sops.templates."cloudflare-dns.env".mode == "0400"
         && host.sops.templates."pocket-id.env".mode == "0400");
+    ai-gateway-credential-wiring = credentialWiring {
+      vm = "behemoth"; service = "ai-gateway-prepare"; name = "litellm-oidc-client-secret";
+      source = host.sops.secrets.litellm-oidc-client-secret.path;
+      consumedPaths = lib.optional
+        (lib.hasInfix "$CREDENTIALS_DIRECTORY/litellm-oidc-client-secret" behemoth.systemd.services.ai-gateway-prepare.script)
+        "/run/credentials/ai-gateway-prepare.service/litellm-oidc-client-secret";
+    };
+    ai-gateway-secrets-follow-behemoth = check "Behemoth's profile enables the gateway; Tycho provisions its secrets only then."
+      (let off = (config.flake.nixosConfigurations.tycho.extendModules {
+          modules = [{ microvm.vms.behemoth.config.deployment.ai-gateway.enable = lib.mkForce false; }];
+        }).config;
+      in behemoth.deployment.ai-gateway.enable && host.sops.secrets ? litellm-oidc-client-secret
+        && !(off.sops.secrets ? litellm-oidc-client-secret));
+    ai-gateway-inference-through-teleport = check "Teleport must serve LiteLLM as an app that the ai-gateway role opens."
+      (builtins.elem { name = "ai-gateway"; uri = "http://litellm:4000"; labels.access = "ai-gateway"; } behemoth.deployment.teleport-control-plane.apps
+        && builtins.elem { kind = "role"; version = "v7"; metadata.name = "ai-gateway"; spec.allow.app_labels.access = "ai-gateway"; } startupResources);
+    ai-gateway-persistence = check "Behemoth must give the AI gateway a dedicated persistent MicroVM mount."
+      (lib.any (volume: volume.mountPoint == behemoth.deployment.ai-gateway.stateDirectory) behemoth.microvm.volumes);
     traefik-exposure-is-explicit = check "Behemoth must explicitly permit 80/443/8080 on LAN and Tailscale for the current debugging policy."
       (sameMembers (builtins.attrNames behemoth.deployment.traefik.portsByInterface) [ lan "tailscale0" ]
         && sameMembers behemoth.deployment.traefik.portsByInterface.${lan} [ 80 443 8080 ]
@@ -112,12 +130,12 @@ in
         metadata.name = "matyas-ssh";
         spec.allow = { logins = [ "matyas" ]; node_labels."*" = "*"; };
       } startupResources);
-    teleport-declares-matyas-role-assignments = check "Declare Matyas's existing roles and Grafana MCP dashboard edit access without managing auth secrets."
+    teleport-declares-matyas-role-assignments = check "Declare Matyas's existing roles, Grafana MCP dashboard edit access and AI gateway access without managing auth secrets."
       (builtins.filter (resource: resource.kind == "user") startupResources == [{
         kind = "user";
         version = "v2";
         metadata.name = "matyas";
-        spec.roles = [ "editor" "auditor" "matyas-ssh" "grafana-mcp-repo" ];
+        spec.roles = [ "editor" "auditor" "matyas-ssh" "grafana-mcp-repo" "ai-gateway" ];
       }]);
     teleport-applies-matching-public-key-resource = check "The control plane must apply the same node resource name Behemoth uses, with only the public key."
       (let
