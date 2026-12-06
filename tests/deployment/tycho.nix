@@ -21,15 +21,9 @@ in
         (runner.microvm.hypervisor == "qemu" && runner.microvm.cpu == "host"
           && builtins.elem "kvm-intel" runner.boot.kernelModules
           && user.isNormalUser && builtins.elem "kvm" user.extraGroups);
-      donnager-kata-runtime = let
-        runner = guest "donnager";
-        settings = runner.virtualisation.docker.daemon.settings;
-      in check "Donnager must register the Kata v2 shim as an opt-in Docker runtime on persistent daemon storage."
-        (runner.virtualisation.docker.enable
-          && lib.hasSuffix "/bin/containerd-shim-kata-v2" (settings.runtimes.kata.runtimeType or "")
-          && (settings.default-runtime or "runc") == "runc"
-          && lib.any (volume: volume.mountPoint == "/var/lib/docker" && volume.size >= 65536) runner.microvm.volumes
-          && !(builtins.elem "docker" runner.users.users.matyas.extraGroups));
+      retired-donnager-volumes-removed = check "Tycho must remove Donnager's retired Docker and OpenSandbox volume images."
+        (lib.all (image: builtins.elem "r ${host.microvm.stateDir}/donnager/${image}" host.systemd.tmpfiles.rules)
+          [ "donnager-docker.img" "donnager-opensandbox.img" ]);
       guest-identities-match-registration = check "Guest hostnames and TAP identities must agree with Tycho's VM registration."
         (lib.all (name: (guest name).networking.hostName == name
           && lib.any (interface: interface.type == "tap" && interface.id == "vm-${name}") (guest name).microvm.interfaces) names);

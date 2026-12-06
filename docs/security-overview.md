@@ -25,6 +25,22 @@ clients/users/groups, Teleport state beyond the startup manifest, any Hetzner
 firewall, Grafana alert rules, live machine state, decrypted secrets, and the
 untracked `.mcp.json` (unreadable in the review sandbox).
 
+## Status update (2026-12-06)
+
+OpenSandbox, Docker and Kata were removed from Donnager, along with the sandbox
+SSH agent, the Behemoth token issuer on 9443 and its PKI on Tycho. The review
+below is unchanged; read it with these effects in mind:
+
+- **Finding 1:** no sandbox workloads run on Donnager, so this entry point is
+  gone. The unauthenticated bridge services remain reachable from every guest.
+- **Finding 9:** resolved once `sandbox-personal-github-key` is also removed
+  from SOPS and from the GitHub account.
+- **Finding 12:** Donnager can no longer mint Node join tokens. The role breadth
+  remains.
+- **No longer applicable:** the "Sandbox enrollment" strength, the OpenSandbox
+  operator key in finding 8, the `execd` image in finding 10, and Donnager's
+  cAdvisor port and Behemoth's 9443 in the exposure table.
+
 ## Architecture and trust boundaries
 
 Tycho is a bare-metal host with a public address (`modules/hosts/tycho/networking.nix:16`).
@@ -443,9 +459,8 @@ These cannot be established from source or evaluation:
    under `/var/lib/microvms` (finding 15).
 8. From another guest, add a route to Behemoth's Docker subnet via Behemoth
    and request a Traefik container address on 8080 and 443; both should fail.
-9. Run the acceptance checks in `docs/ai-gateway.md` and
-   `docs/docker-sandboxes-gateway.md`; they cover several properties this
-   review could only read.
+9. Run the acceptance checks in `docs/ai-gateway.md`; they cover several
+   properties this review could only read.
 
 ## References
 
