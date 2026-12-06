@@ -19,6 +19,7 @@ in
         flakeConfig.flake.modules.nixos.docker-proxy
 
         flakeConfig.flake.modules.nixos.traefik
+        flakeConfig.flake.modules.nixos.ai-gateway
         flakeConfig.flake.modules.nixos.element-web
         flakeConfig.flake.modules.nixos.synapse
         flakeConfig.flake.modules.nixos.hookshot
@@ -50,6 +51,17 @@ in
             httpInterfaces = [ lanInterface ];
             lokiEndpoint = "http://thoth.internal.cimbulka.net:3100/loki/api/v1/push";
             tempoEndpoint = "thoth.internal.cimbulka.net:4317";
+          };
+
+          ai-gateway = {
+            enable = true;
+            host = "ai.cimbulka.net";
+            stateDirectory = "/var/lib/ai-gateway";
+            oidc = {
+              issuer = "https://${config.deployment.pocket-id.domain}";
+              clientId = "be072be0-88db-48b2-862d-f2572d0768d8";
+              adminSubject = "dda157c1-bf90-4c98-842c-f3bc3578f032";
+            };
           };
 
           element-web = {
@@ -164,6 +176,10 @@ in
           image = "behemoth-teleport-node.img";
           mountPoint = "/var/lib/teleport";
           size = 512;
+        } ++ lib.optional config.deployment.ai-gateway.enable {
+          image = "behemoth-ai-gateway.img";
+          mountPoint = config.deployment.ai-gateway.stateDirectory;
+          size = 10240;
         } ++ [
           {
             image = "behemoth-tailscale.img";

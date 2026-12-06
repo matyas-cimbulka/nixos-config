@@ -76,11 +76,12 @@ in
       privateKeyFile = "/run/credentials/teleport.service/teleport-join-key";
       teleportDomain = machines.behemoth.deployment.teleport-control-plane.domain;
       proxyServer = "${teleportDomain}:443";
-      personalAgentKey = "sandbox-personal-github-key";
-      personalAgentEnabled = machines.donnager.deployment.opensandbox.sshAgent.enable;
+      internalDomain = lib.head (lib.toList config.services.dnsmasq.settings.domain);
       matrixOidcCredential = "synapse-oidc-client-secret";
       tunnelCredential = "cloudflare-tunnel-token";
       tunnelEnabled = machines.anderson.deployment.cloudflare-tunnel.enable;
+      aiEnabled = machines.behemoth.deployment.ai-gateway.enable;
+      aiOidcCredential = "litellm-oidc-client-secret";
       vmEnrollment = name: { config, ... }: {
         services.teleport.enable = lib.mkIf (!hasKey name) false;
         deployment.teleport-enrollment = { tokenName = tokenName name; inherit privateKeyFile; };
@@ -106,7 +107,6 @@ in
     in
     {
       options.deployment.enableGrafanaMcp = lib.mkEnableOption "the Grafana MCP deployment on Thoth";
-      options.deployment.enablePersonalSandboxSshAgent = lib.mkEnableOption "the personal sandbox SSH agent on Donnager";
       options.deployment.grafanaHookshotPublicKey = lib.mkOption {
         type = lib.types.nullOr (lib.types.strMatching "ssh-ed25519 [A-Za-z0-9+/]+={0,2}");
         default = null;
@@ -121,7 +121,7 @@ in
       config = {
       services = {
         teleport.enable = lib.mkIf (!hasKey "tycho") false;
-        dnsmasq.settings.cname = [ "${teleportDomain},behemoth.${lib.head (lib.toList config.services.dnsmasq.settings.domain)}" ];
+        dnsmasq.settings.cname = [ "${teleportDomain},behemoth.${internalDomain}" ];
       };
       deployment = {
         teleport-node = { inherit proxyServer; labels.type = "server"; };
@@ -139,7 +139,7 @@ in
           grafana-oidc-client-secret = { };
           grafana-mcp-token = lib.mkIf grafanaMcpEnabled { };
           ${hookshotKey} = lib.mkIf hookshotEnabled { };
-          ${personalAgentKey} = lib.mkIf personalAgentEnabled { };
+          ${aiOidcCredential} = lib.mkIf aiEnabled { };
         } // lib.mapAttrs' (name: _: lib.nameValuePair (secretName name) (lib.mkIf (enroll name) {})) machines;
         templates = {
           "cloudflare-dns.env" = {
@@ -158,24 +158,18 @@ in
         };
       };
 
+      # Images of Donnager's retired OpenSandbox volumes; drop this rule after one deploy.
+      systemd.tmpfiles.rules = map (image: "r ${config.microvm.stateDir}/donnager/${image}") [ "donnager-docker.img" "donnager-opensandbox.img" ];
       boot.extraModprobeConfig = "options kvm_intel nested=1";
       microvm.vms = {
         donnager.config = { config, lib, ... }: {
           imports = [ flakeConfig.flake.modules.nixos.donnager (vmEnrollment "donnager") ];
-          deployment = {
-            teleport-node.proxyServer = proxyServer;
-            opensandbox.sshAgent = {
-              enable = machines.tycho.deployment.enablePersonalSandboxSshAgent;
-              keyCredentials = [ personalAgentKey ];
-            };
-          };
+          deployment.teleport-node.proxyServer = proxyServer;
           systemd.network.networks.lan.domains = lib.mkIf config.services.teleport.enable [ "~${teleportDomain}" ];
           services.tailscale.authKeyFile = "/run/credentials/tailscaled-autoconnect.service/tailscale-vm-oauth";
           systemd.services.tailscaled-autoconnect.serviceConfig.ImportCredential = lib.mkIf config.services.tailscale.enable [ "tailscale-vm-oauth" ];
           microvm.credentialFiles = {
             tailscale-vm-oauth = lib.mkIf config.services.tailscale.enable "/run/credentials/microvm@donnager.service/tailscale-vm-oauth";
-            ${personalAgentKey} = lib.mkIf config.deployment.opensandbox.sshAgent.enable
-              "/run/credentials/microvm@donnager.service/${personalAgentKey}";
           };
         };
         anderson.config = { config, lib, ... }: {
@@ -210,20 +204,24 @@ in
             traefik.environmentFile = "/run/credentials/docker-traefik.service/cloudflare-dns.env";
             pocket-id.environmentFile = "/run/credentials/docker-pocket-id.service/pocket-id.env";
             mas.clientSecretFile = "/run/credentials/docker-mas.service/${matrixOidcCredential}";
-            teleport-control-plane.startupResources = [{
-              kind = "role";
-              version = "v7";
-              metadata.name = "matyas-ssh";
-              spec.allow = {
-                logins = [ "matyas" ];
-                node_labels."*" = "*";
-              };
-            } {
-              kind = "user";
-              version = "v2";
-              metadata.name = "matyas";
-              spec.roles = [ "editor" "auditor" "matyas-ssh" ] ++ lib.optional grafanaMcpEnabled "grafana-mcp-repo";
-            }] ++ tokens ++ grafanaMcpResources ++ hookshotResources;
+            ai-gateway.oidc.clientSecretCredential = aiOidcCredential;
+            teleport-control-plane = {
+              startupResources = [{
+                kind = "role";
+                version = "v7";
+                metadata.name = "matyas-ssh";
+                spec.allow = {
+                  logins = [ "matyas" ];
+                  node_labels."*" = "*";
+                };
+              } {
+                kind = "user";
+                version = "v2";
+                metadata.name = "matyas";
+                spec.roles = [ "editor" "auditor" "matyas-ssh" ] ++ lib.optional grafanaMcpEnabled "grafana-mcp-repo"
+                  ++ lib.optional aiEnabled "ai-gateway";
+              }] ++ tokens ++ grafanaMcpResources ++ hookshotResources;
+            };
           };
 
           services.tailscale.authKeyFile = "/run/credentials/tailscaled-autoconnect.service/tailscale-vm-oauth";
@@ -242,6 +240,7 @@ in
             "cloudflare-dns.env" = "/run/credentials/microvm@behemoth.service/cloudflare-dns.env";
             "pocket-id.env" = "/run/credentials/microvm@behemoth.service/pocket-id.env";
             ${matrixOidcCredential} = "/run/credentials/microvm@behemoth.service/${matrixOidcCredential}";
+            ${aiOidcCredential} = lib.mkIf aiEnabled "/run/credentials/microvm@behemoth.service/${aiOidcCredential}";
           };
         };
 
@@ -320,13 +319,12 @@ in
           after = [ "dnsmasq.service" ];
         };
 
-        "microvm@donnager" = lib.mkIf (machines.donnager.services.tailscale.enable || enroll "donnager" || personalAgentEnabled) {
+        "microvm@donnager" = lib.mkIf (machines.donnager.services.tailscale.enable || enroll "donnager") {
           requires = [ "sops-install-secrets.service" ];
           after = [ "sops-install-secrets.service" ];
           serviceConfig.LoadCredential = lib.optional machines.donnager.services.tailscale.enable
             "tailscale-vm-oauth:${config.sops.secrets.tailscale-vm-oauth.path}"
-            ++ lib.optional (enroll "donnager") (credential "donnager")
-            ++ lib.optional personalAgentEnabled "${personalAgentKey}:${config.sops.secrets.${personalAgentKey}.path}";
+            ++ lib.optional (enroll "donnager") (credential "donnager");
         };
 
         "microvm@anderson" = {
@@ -347,7 +345,8 @@ in
             "cloudflare-dns.env:${config.sops.templates."cloudflare-dns.env".path}"
             "pocket-id.env:${config.sops.templates."pocket-id.env".path}"
             "${matrixOidcCredential}:${config.sops.secrets.${matrixOidcCredential}.path}"
-          ] ++ lib.optional (enroll "behemoth") (credential "behemoth");
+          ] ++ lib.optional (enroll "behemoth") (credential "behemoth")
+            ++ lib.optional aiEnabled "${aiOidcCredential}:${config.sops.secrets.${aiOidcCredential}.path}";
         };
 
         "microvm@thoth" = {
