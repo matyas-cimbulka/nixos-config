@@ -34,6 +34,9 @@ are in `AGENTS.md` and the notes next to this file.
 
 ## 2. New layout
 
+Planned in [its brief](briefs/new-layout.md) on 2026-12-22, which settles the questions
+below. It is built on the `new-layout` branch and goes live with the reinstall in brief 4.
+
 **Asked for**
 - Role-based names for machines and VMs, easy to remember and infer.
 - More VMs, so a small update to one service doesn't take down more than half of
