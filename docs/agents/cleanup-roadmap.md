@@ -3,7 +3,7 @@
 Last checked: 2026-12-22
 
 Started 2026-12-22. Input for four `/workflows:plan-feature` sessions, run in
-this order, one session per brief. Delete this file when brief 4 is done.
+this order, one session per brief. Delete this file when briefs 3 and 4 are done.
 
 This is not a brief. "Asked for" is the user's request. "Findings" are facts
 checked on 2026-12-22. "Ask" lists what only the user can settle. Suggestions
@@ -11,7 +11,9 @@ are marked as such; nothing beyond "Settled" has been agreed.
 
 ## Settled
 
-- Four briefs, in this order: docs and `AGENTS.md`, new layout, backups, encryption.
+- Four briefs, planned in this order: docs and `AGENTS.md`, new layout, backups, encryption.
+- **User decision (2026-12-22):** backups are built last, after the new layout and encryption are
+  deployed.
 - Briefs are saved in the agent docs in this repo, not in Notion. This overrides
   the `plan-feature` skill. Suggested path: `docs/agents/briefs/`.
 - Keep the current composition model ([note](module-composition.md)) as it is.
@@ -36,39 +38,21 @@ are in `AGENTS.md` and the notes next to this file.
 
 Planned in [its brief](briefs/new-layout.md) on 2026-12-22 as two parts. Part 1, the names and
 the split, is on `feat/jupiter-role-vms`, evaluated but not built on Linux. Part 2, the routed
-network, isn't started. It goes live with the reinstall in brief 4. What briefs 3 and 4 need from it is in
+network, isn't started. It goes live with the reinstall in brief 4. What brief 4 needs from it is in
 [Go-live of the new layout](layout-go-live.md), and the result in
 [Machines and VMs](machines.md). The findings in the rest of this file describe the live server
 and use its old names.
 
 ## 3. Backups
 
-**Asked for**
-- Back up the VM volumes to a Hetzner Storage Box, partly to make the reinstall
-  easier. Recommend the best way to store the volumes on the host's disk.
+Planned in [its brief](briefs/backups.md) on 2026-12-22 as one PR. Not started. The brief is
+committed on `main`.
 
-**Findings**
-- Volumes are raw images, by default ext4 inside, on the btrfs subvolume
-  `@microvms`, mounted with `compress=zstd:6`.
-- Borg's docs recommend a filesystem snapshot on the VM host for live VMs. It
-  gives crash consistency for the images, not for files inside them.
-- Synapse, MAS and the AI gateway each have their own PostgreSQL.
-- Several secrets are generated on first boot and exist only on guest volumes
-  ([security finding 8](#security-findings-for-briefs-2-to-4)).
-- [Storage Box access](https://docs.hetzner.com/storage/storage-box/access/access-ssh-rsync-borg):
-  port 23 supports Borg (1.1, 1.2 and 1.4; choose with `--remote-path`), restic
-  over SFTP, rsync and rclone. Borg append-only mode works, but a restricted
-  client can still mark archives as deleted until an unrestricted client writes.
-- [Storage Box limits](https://docs.hetzner.com/storage/storage-box/general):
-  sub-accounts see only their own directory, and there are 10 connections per
-  account. The pages read don't say whether an SSH client can delete snapshots.
-
-**Ask**
-- How much data loss is acceptable, how long to keep backups, and which data may
-  be left out (metrics and logs, for example)?
-- Where is the backup encryption key kept, so a restore works without the server?
-
-**Must hold (suggestion):** a restore is tested before brief 4 wipes the disks.
+- **User decision (2026-12-22):** nothing from the old server is kept, because it holds nothing
+  the user wants. Brief 4 can wipe the disks without a backup.
+- Between that reinstall and this brief, Jupiter has no backups.
+- Suggestion for brief 4: create the volume images with copy-on-write on from the start. Then
+  backups don't have to convert them.
 
 ## 4. Encryption
 
