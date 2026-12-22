@@ -1,5 +1,7 @@
 # VCS configuration and deferred development setup
 
+Last checked: 2026-12-22
+
 ## Current baseline
 
 The shared Matyas environment installs Git and Jujutsu with ordinary tool
@@ -15,7 +17,9 @@ Keep the editor choice with the editor configuration.
 
 ## Future development configuration
 
-Implementation is deferred until a development deployment needs it.
+Implementation is deferred on `main` until a development deployment needs it. The unmerged
+`feat/workstation` branch implements part of it and edits this note at its old path,
+`docs/vcs-configuration.md`, so expect a conflict when it merges.
 
 - Keep the existing Git and Jujutsu modules. Add typed options and conditional
   configuration within those modules instead of separate named development,
@@ -49,7 +53,8 @@ secrets, while deliberately allowing access to that socket. Socket access grants
 use of its exposed identities even though it does not expose private key material.
 The execution boundary must also prevent unrestricted privilege escalation from
 bypassing secret isolation; the current Matyas passwordless-sudo account alone
-does not establish this boundary. Sandbox implementation is deferred.
+does not establish this boundary. No sandbox technology has been chosen; see
+[Agent sandboxes](agent-sandboxes.md).
 
 ## Validation when implemented
 

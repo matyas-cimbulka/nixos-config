@@ -1,5 +1,7 @@
 # Config cleanup roadmap
 
+Last checked: 2026-12-22
+
 Started 2026-12-22. Input for four `/workflows:plan-feature` sessions, run in
 this order, one session per brief. Delete this file when brief 4 is done.
 
@@ -12,8 +14,7 @@ are marked as such; nothing beyond "Settled" has been agreed.
 - Four briefs, in this order: docs and `AGENTS.md`, new layout, backups, encryption.
 - Briefs are saved in the agent docs in this repo, not in Notion. This overrides
   the `plan-feature` skill. Suggested path: `docs/agents/briefs/`.
-- Keep the current composition model (`docs/module-composition.md`) as it is.
-  Record it in the agent notes and `AGENTS.md`.
+- Keep the current composition model ([note](module-composition.md)) as it is.
 
 ## State of the repo
 
@@ -23,35 +24,13 @@ are marked as such; nothing beyond "Settled" has been agreed.
 - Check on the first deploy: `mcp-grafana` 1.2.0 to 2.8.0 (Teleport's allowlist
   in `modules/hosts/tycho/microvms.nix` matches its tool names), Alloy 1.17.1 to
   1.22.1, Blocky 0.35.0 to 0.38.0.
-- `feat/opensandbox` is unmerged and holds `MANUAL_STEPS.md` and
-  `docs/opensandbox-plan.md`. `main` retired OpenSandbox.
+- `main` retired OpenSandbox. `feat/opensandbox` is unmerged and will never be built;
+  see [Agent sandboxes](agent-sandboxes.md).
 
 ## 1. Docs and AGENTS.md
 
-**Asked for**
-- Split `docs/` into two groups. Human: easy guides to get things working, such
-  as deploying the server, editing the SOPS file, and which services need manual
-  steps. Agent: memories, plans and implementation details.
-- A way to periodically clean the agent notes so none go stale.
-- `AGENTS.md` should match how the user wants to work: they still want to learn,
-  but the AI does the majority of the coding.
-
-**Findings**
-- `AGENTS.md` currently defaults to teaching and forbids writing Nix unless
-  explicitly asked. That is the part that no longer fits.
-- `AGENTS.md` links to `docs/module-composition.md` and
-  `docs/vcs-configuration.md`; update the links if those files move.
-- Most files in `docs/` mix setup steps with design notes.
-- `docs/security-overview.md` still describes the removed OpenSandbox setup, with
-  a status note on top.
-- `tests/README.md` lists build targets without Donnager.
-
-**Ask**
-- What does "still learn" mean in practice: explanations after a change, a short
-  design before it, or some parts left for the user to write?
-- Is `feat/opensandbox` still wanted? The saved agent memories describe it as the
-  current design.
-- What should trigger the stale-note cleanup, and may it delete or only propose?
+Built from [its brief](briefs/docs-and-agents-md.md) on 2026-12-22. Lasting decisions
+are in `AGENTS.md` and the notes next to this file.
 
 ## 2. New layout
 
@@ -76,11 +55,11 @@ are marked as such; nothing beyond "Settled" has been agreed.
 - dnsmasq on Tycho does DHCP and names, forwards other DNS queries, and maps
   `id.`, `grafana.` and `teleport.cimbulka.net` to Behemoth. Traefik's container
   uses it directly (`--dns=10.77.0.1`).
-- `docs/module-composition.md` says not to introduce a shared deployment
+- `module-composition.md` says not to introduce a shared deployment
   inventory. A name-to-IP table loaded into every VM conflicts with that.
 - microvm.nix documents static guest addresses in `doc/src/routed-network.md`.
-- `docs/security-overview.md` findings 1 and 2 (flat bridge, no anti-spoofing)
-  concern this same network.
+- [Security findings](#security-findings-for-briefs-2-to-4) 1 and 2 (flat bridge, no
+  anti-spoofing) concern this same network.
 - State outside the repo that a rename touches: the Cloudflare Tunnel origin
   `behemoth.internal.cimbulka.net`, Tailscale device names, and Teleport nodes
   and tokens. Inside it: the tailnet IP in `modules/microvms/anderson.nix`, SOPS
@@ -112,7 +91,7 @@ are marked as such; nothing beyond "Settled" has been agreed.
   gives crash consistency for the images, not for files inside them.
 - Synapse, MAS and the AI gateway each have their own PostgreSQL.
 - Several secrets are generated on first boot and exist only on guest volumes
-  (`docs/security-overview.md`, finding 8).
+  ([security finding 8](#security-findings-for-briefs-2-to-4)).
 - [Storage Box access](https://docs.hetzner.com/storage/storage-box/access/access-ssh-rsync-borg):
   port 23 supports Borg (1.1, 1.2 and 1.4; choose with `--remote-path`), restic
   over SFTP, rsync and rclone. Borg append-only mode works, but a restricted
@@ -136,7 +115,8 @@ are marked as such; nothing beyond "Settled" has been agreed.
 - A reinstall and redeploy that is prepared in advance and done in pieces.
 
 **Findings**
-- Both disks are plain btrfs RAID1. GRUB boots in legacy BIOS mode with `/boot`
+- Both disks are plain btrfs RAID1
+  ([security finding 3](#security-findings-for-briefs-2-to-4)). GRUB boots in legacy BIOS mode with `/boot`
   inside btrfs, so `/boot` needs a new place.
 - `facter.json` lists no TPM and no UEFI. Hetzner's
   [UEFI page](https://docs.hetzner.com/robot/dedicated-server/operating-systems/uefi/)
@@ -156,3 +136,47 @@ are marked as such; nothing beyond "Settled" has been agreed.
 - How long may services be down during the reinstall?
 
 **Check on the server:** `ls /sys/class/tpm`.
+
+## Security findings for briefs 2 to 4
+
+Copied from a review of 2026-12-01 and compared with the code on 2026-12-22. The review
+itself was deleted, because the user will redo it after the cleanup. Nothing here was
+tested on the live server. Numbers are the review's.
+
+**1. Every guest can reach unauthenticated services on the bridge.** Donnager no longer
+runs untrusted workloads, so the review's entry point is gone, but the services are still
+open to any compromised guest:
+
+- Thoth: Loki on 3100 (`auth_enabled = false`, so a guest can read every journal, push
+  forged logs and ask for deletions), Prometheus on 9090, Tempo on 3200 and 4317. Grafana on
+  3000 uses plain HTTP but needs a login.
+- Behemoth: Traefik's dashboard and API on 8080 (also open on `tailscale0`), cAdvisor on
+  8081.
+- Anderson: Blocky's HTTP API on 80 and 443. Every machine: Alloy on 12345.
+
+Suggested then: filter between guests on Tycho (`networking.firewall.filterForward` is
+off), authenticate or unpublish the query ports, and add a deployment test. Filtering
+forwarded traffic doesn't cover guests on the same bridge unless they are routed or
+filtered in the nftables `bridge` family.
+
+**2. A guest can take another guest's address or name.** Nothing binds a TAP to a MAC or IP
+address, and internal names come from DHCP hostname claims with no reservations. TLS names
+fail closed, but these links are plain HTTP: Alloy to Loki, Alloy to Tempo, and Traefik to
+Grafana. A guest posing as Thoth would receive all logs and serve content, and receive
+session cookies, under the real `grafana.cimbulka.net` certificate. Suggested then: fixed
+addresses and names, and MAC and source address checks per TAP.
+
+To prove a fix for 1 and 2, try from another guest to reach the ports above, take Thoth's
+address, and claim another guest's name over DHCP. All should fail.
+
+**3. The disks aren't encrypted.** The SOPS age key and every guest volume (Teleport's CA,
+Pocket ID's database, Matrix data, AI provider logins) can be read by anyone who has a disk.
+The realistic case is a failed RAID disk that is replaced and can't be wiped. Without
+encryption, plan to rotate every secret after a disk swap.
+
+**8. There are no backups of state that can't be recreated.** It exists only on guest
+volumes: Matrix and MAS database passwords, MAS signing and encryption keys, Hookshot's keys,
+Teleport's cluster state, Pocket ID's database and the AI provider logins. Synapse and MAS
+refuse to create a missing credential again and say to restore it from backup. RAID1 doesn't
+help against deletion, corruption or a break-in. Suggested then: encrypted off-site backups
+of the volumes, or consistent dumps for the PostgreSQL databases, a tested restore, and the age recovery key kept offline.
