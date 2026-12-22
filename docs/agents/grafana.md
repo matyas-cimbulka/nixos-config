@@ -8,9 +8,9 @@ Setup by hand is in the user's manual steps
 
 ## Grafana MCP
 
-- `mcp-grafana` listens only on Thoth's loopback and uses one Grafana service account.
+- `mcp-grafana` listens only on the `monitoring` VM's loopback and uses one Grafana service account.
   Teleport authenticates each bot and enforces its tool list
-  (`grafanaMcpTools` in `modules/hosts/tycho/microvms.nix`), so the account's Editor role
+  (`grafanaMcpTools` in `modules/hosts/jupiter/microvms.nix`), so the account's Editor role
   isn't the security boundary.
 - `grafana-mcp-repo` and `grafana-mcp-debug` can read dashboards and query Prometheus and
   Loki, raw logs included. Only `grafana-mcp-repo` may call `update_dashboard`. The user's
@@ -20,10 +20,10 @@ Setup by hand is in the user's manual steps
   [Machine ID join method](https://goteleport.com/docs/machine-workload-identity/deployment/)
   and use its short-lived identity with `tsh mcp connect`, never a person's session. Keep
   those credentials outside workspaces and sandboxes.
-- The app role is part of the `thoth-node` token. If Teleport on Thoth doesn't register the
+- The app role is part of the `monitoring-node` token. If Teleport on `monitoring` doesn't register the
   app, read its rejoin errors. Working SSH doesn't prove app access.
 
-Checks: the `teleport` and `grafana-mcp` journals on Thoth are clean; port 8000 listens only on `127.0.0.1` on Thoth; `tsh ssh` to Thoth works; both bots
+Checks: the `teleport` and `grafana-mcp` journals on `monitoring` are clean; port 8000 listens only on `127.0.0.1` there; `tsh ssh` to it works; both bots
 can run both query types; the repo bot can update a dashboard, and the debug bot is refused.
 
 To turn it off, set `deployment.enableGrafanaMcp = false` and deploy. Teleport keeps
@@ -32,19 +32,20 @@ bots and roles, and revoke the Grafana token.
 
 ## Alerts to Matrix
 
-- Thoth's `grafana-hookshot-tunnel` service runs `tbot` as the `grafana-hookshot` bot and
-  opens `127.0.0.1:9900` to the `hookshot-webhook` app on Behemoth. The bot can reach only
+- The `grafana-hookshot-tunnel` service on `monitoring` runs `tbot` as the `grafana-hookshot` bot and
+  opens `127.0.0.1:9900` to the `hookshot-webhook` app on `matrix`. The bot can reach only
   that app and has no Matrix token or SSH role. Its key must not be shared with a node or an
   MCP bot.
 - The tunnel and its Teleport resources exist only while
   `deployment.grafanaHookshotPublicKey` is set.
-- Restart Behemoth before Thoth when the key changes, because Behemoth registers it.
+- The agent on `matrix` serves that app, so alerts need that VM's Teleport key.
+- Restart `access` before `monitoring` when the bot's key changes, because `access` registers it.
 - Hookshot may post the whole payload if it has no `text` field, so never send Grafana's
   default JSON.
 
 After a change, trigger a test alert. The firing and the resolved message must both reach
 `#ops-alerts` and a locked phone. Keep any older alert route until they do.
 
-Check on Thoth (untested): `sudo journalctl -b -u grafana-hookshot-tunnel`, then
+Check on `monitoring` (untested): `sudo journalctl -b -u grafana-hookshot-tunnel`, then
 `curl -i --max-time 5 http://127.0.0.1:9900/`. Hookshot's 404 is the good answer. A TLS
 error, a timeout or a Teleport authorization error is not.

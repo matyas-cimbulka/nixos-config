@@ -6,9 +6,9 @@
 from `nixosConfigurations`, their MicroVM definitions, and `homeConfigurations`.
 Checks are registered on the derivation's build platform. Current targets are:
 
-- `build-host-tycho`
-- `build-guest-tycho-anderson`, `build-guest-tycho-behemoth`,
-  `build-guest-tycho-donnager`, `build-guest-tycho-thoth`
+- `build-host-jupiter`
+- `build-guest-jupiter-<vm>` for `access`, `ai`, `dns`, `identity`, `ingress`, `matrix` and
+  `monitoring`
 - `build-home-matyas-server`
 
 Run all build targets independently of the evaluation suites:
@@ -20,7 +20,7 @@ nix build --no-link --keep-going .#checks.x86_64-linux.build-all
 Or build one output:
 
 ```sh
-nix build --no-link .#checks.x86_64-linux.build-guest-tycho-behemoth
+nix build --no-link .#checks.x86_64-linux.build-guest-jupiter-matrix
 ```
 
 `build-all` is a link farm referencing every registered build output. Building it
@@ -42,24 +42,30 @@ remain separate runtime checks.
 ## Deployment tests
 
 `deployment/default.nix` discovers deployment suite modules and registers
-`deployment-<suite>` checks on Tycho's target platform. `deployment/tycho.nix`
+`deployment-<suite>` checks on Jupiter's target platform. `deployment/jupiter.nix`
 evaluates the actual host, all configured guests, and standalone Home Manager.
-Guest evaluation tests are discovered from Tycho's VM definitions and exposed as
+Guest evaluation tests are discovered from Jupiter's VM definitions and exposed as
 the `guests` group. Machine suites own the other deployment relationships:
 
-- `tycho.nix`: expected VM membership, matching guest/TAP identities, bridge/NAT
-  and DHCP/DNS wiring, startup dependencies, and ephemeral debugging homes.
-- `behemoth.nix`: Traefik, Pocket ID, and Tailscale credential chains; ingress
-  exposure; co-located Pocket ID routing; telemetry senders; remote Grafana routing.
-- `anderson.nix`: Tailscale credentials, DNS/metrics exposure, resolver settings,
-  and public versus internal DNS destinations.
-- `donnager.nix`: retired OpenSandbox services and credentials stay absent; tailnet SSH,
-  network readiness, and Tailscale and Teleport credentials.
-- `thoth.nix`: Grafana signing/OAuth credentials and OAuth endpoints, local data
-  sources, remote scrape targets and exporter ports, Loki/Tempo forwarding, and
-  internal monitoring exposure.
+- `jupiter.nix`: expected VM membership, matching guest/TAP identities, bridge/NAT and
+  DHCP/DNS wiring, startup ordering, Tailscale membership, ephemeral debugging homes, and
+  that updating one application VM leaves every other VM's system unchanged.
+- `dns.nix`: Tailscale credentials, DNS/metrics exposure, resolver settings, and public versus
+  internal DNS destinations.
+- `ingress.nix`: Traefik, Tunnel and Tailscale credentials, exposure, and every route compared
+  with the domain and published port of the VM that serves it.
+- `identity.nix`: Pocket ID's credentials, storage, published ports and telemetry.
+- `access.nix`: Teleport's storage and origin certificate, enrollment of every machine, and
+  the resources it applies.
+- `matrix.nix`: Element, Synapse, MAS and Hookshot, their private databases and storage.
+- `ai.nix`: the AI gateway's credentials, storage, published port and Teleport app.
+- `monitoring.nix`: Grafana signing/OAuth credentials and OAuth endpoints, local data
+  sources, remote scrape targets and exporter ports, log forwarding, and internal monitoring
+  exposure.
 
 `deployment/helpers.nix` supplies small assertion and configuration lookup helpers.
+`extendHost` returns the same helpers for a changed host, and `withKey` for a host where one
+machine has a Teleport key.
 It is excluded from automatic module discovery. Credential checks explicitly name
 the intended source, VM, service, and actual application references. The helper
 checks host loading, VM forwarding, guest import, consumed paths, and host startup
@@ -67,20 +73,15 @@ dependencies. Grafana references are checked in their `$__file{...}` form. Templ
 checks inspect SOPS placeholders, not decrypted values.
 
 Tests compare consumers with producer settings where practical. Independent policy
-expectations pin the four intended guests, Traefik's current LAN/Tailscale port
+expectations pin the seven intended guests, Traefik's current LAN/Tailscale port
 selection (including dashboard port 8080 for debugging), and the configured ingress
 tailnet IP. That IP's actual ownership still requires a live check.
 
 ```sh
 nix eval --json .#lib.deploymentTests
-nix eval --json .#lib.deploymentTests.behemoth
-nix eval --json .#lib.deploymentTests.thoth
-nix build --no-link .#checks.x86_64-linux.deployment-tycho \
-  .#checks.x86_64-linux.deployment-guests \
-  .#checks.x86_64-linux.deployment-behemoth \
-  .#checks.x86_64-linux.deployment-anderson \
-  .#checks.x86_64-linux.deployment-donnager \
-  .#checks.x86_64-linux.deployment-thoth
+nix eval --json .#lib.deploymentTests.ingress
+nix eval --json .#lib.deploymentTests.monitoring
+nix build --no-link .#checks.x86_64-linux.deployment-{jupiter,guests,ingress}
 ```
 
 These checks force the existing evaluation assertions and build only success
@@ -153,9 +154,9 @@ composition/
   default.nix
   helpers.nix
   services/       # One suite per service; integrations follow their owner.
-  containers/     # Traefik and Pocket ID, including network and tracing integration.
+  containers/     # Traefik, Pocket ID, Teleport and the AI gateway.
   platforms/      # MicroVM networking, store sharing, and persistent SSH identity.
-  profiles/       # Base and server policy composition.
+  profiles/       # Base, server and VM policy composition.
   users/          # Matyas account and embedded Home Manager.
   home/           # CLI groups, home profiles, and vcs/{git,jujutsu}.nix.
 ```

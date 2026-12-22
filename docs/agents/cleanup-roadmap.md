@@ -22,7 +22,7 @@ are marked as such; nothing beyond "Settled" has been agreed.
   composition and 90 deployment tests passed and the Tycho host evaluated.
   Nothing was built or deployed.
 - Check on the first deploy: `mcp-grafana` 1.2.0 to 2.8.0 (Teleport's allowlist
-  in `modules/hosts/tycho/microvms.nix` matches its tool names), Alloy 1.17.1 to
+  in `modules/hosts/jupiter/microvms.nix` matches its tool names), Alloy 1.17.1 to
   1.22.1, Blocky 0.35.0 to 0.38.0.
 - `main` retired OpenSandbox. `feat/opensandbox` is unmerged and will never be built;
   see [Agent sandboxes](agent-sandboxes.md).
@@ -34,52 +34,12 @@ are in `AGENTS.md` and the notes next to this file.
 
 ## 2. New layout
 
-Planned in [its brief](briefs/new-layout.md) on 2026-12-22, which settles the questions
-below. It is built on the `new-layout` branch and goes live with the reinstall in brief 4.
-
-**Asked for**
-- Role-based names for machines and VMs, easy to remember and infer.
-- More VMs, so a small update to one service doesn't take down more than half of
-  them. Services that provide networking and connections must be separate, with
-  limited downtime.
-- Simpler internal networking: a unique static IP per VM, loaded into the other
-  VMs' hosts files. Look up and recommend the best approach.
-
-**Findings**
-- Host: i7-7700 (4 cores, 8 threads), 64 GiB RAM, two 4 TB HDDs. Guests reserve
-  11 vCPU and 28.5 GiB.
-- Behemoth runs Traefik, Pocket ID, the Teleport control plane, Synapse, MAS,
-  Hookshot, Element and the AI gateway. Anderson runs tailnet DNS and the
-  Cloudflare Tunnel. Thoth runs monitoring. Donnager is empty since OpenSandbox left.
-- microvm.nix restarts a guest when that guest's system changes. A split isolates
-  single-service updates; a nixpkgs update can still restart every VM.
-- Traefik finds services through the local Docker socket and proxy network.
-  Services moved to another VM need explicit routes.
-- dnsmasq on Tycho does DHCP and names, forwards other DNS queries, and maps
-  `id.`, `grafana.` and `teleport.cimbulka.net` to Behemoth. Traefik's container
-  uses it directly (`--dns=10.77.0.1`).
-- `module-composition.md` says not to introduce a shared deployment
-  inventory. A name-to-IP table loaded into every VM conflicts with that.
-- microvm.nix documents static guest addresses in `doc/src/routed-network.md`.
-- [Security findings](#security-findings-for-briefs-2-to-4) 1 and 2 (flat bridge, no
-  anti-spoofing) concern this same network.
-- State outside the repo that a rename touches: the Cloudflare Tunnel origin
-  `behemoth.internal.cimbulka.net`, Tailscale device names, and Teleport nodes
-  and tokens. Inside it: the tailnet IP in `modules/microvms/anderson.nix`, SOPS
-  key names, volume image names, and most deployment tests.
-
-**Ask**
-- Is this deployed to the current server before backups exist? Splitting
-  Behemoth means moving live data. Suggestion: build and test it in the repo and
-  deploy it with the reinstall, or take a one-off copy of the volumes first.
-- Which services count as connectivity?
-- Allow a narrow exception to the no-inventory rule for the address table?
-- `AGENTS.md` prescribes names from *The Expanse*. Are they dropped everywhere,
-  including workstations?
-
-**Check in code or by testing**
-- Whether Docker containers can resolve names that exist only in the guest's
-  hosts file. If not, static dnsmasq records may be the better option.
+Planned in [its brief](briefs/new-layout.md) on 2026-12-22 as two parts. Part 1, the names and
+the split, is on `feat/jupiter-role-vms`, evaluated but not built on Linux. Part 2, the routed
+network, isn't started. It goes live with the reinstall in brief 4. What briefs 3 and 4 need from it is in
+[Go-live of the new layout](layout-go-live.md), and the result in
+[Machines and VMs](machines.md). The findings in the rest of this file describe the live server
+and use its old names.
 
 ## 3. Backups
 

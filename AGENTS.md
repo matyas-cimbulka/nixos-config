@@ -10,8 +10,10 @@ target architecture; existing code may not yet follow it.
   options; applicable integrations remain on by default with explicit opt-out.
 - Follow the [VCS configuration plan](docs/agents/vcs-configuration.md) when extending
   Git, Jujutsu, or development credential delivery.
-- Machine names—servers, VMs, and workstations—are inspired by *The Expanse*
-  books and TV series. Follow this convention when proposing new names.
+- Names say what a machine is. VMs are named by role (`dns`, `ingress`). Hardware is named
+  after solar system objects: the inner system for personal devices, the outer for remote
+  servers, with distance and size hinting at the machine's. See
+  [Machines and VMs](docs/agents/machines.md).
 - The Matyas account on infrastructure MicroVMs is for debugging. Ephemeral homes
   are intentional; preserve tools and settings declaratively rather than adding
   home-directory persistence.

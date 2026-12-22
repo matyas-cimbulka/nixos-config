@@ -17,15 +17,16 @@ for the reason given.
 don't work inside Tailscale until this is done.
 
 1. In the [Tailscale admin console](https://console.tailscale.com/admin/machines),
-   delete the old `tycho`, `anderson`, `behemoth` and `donnager`. Rename the new
-   ones if they got names such as `tycho-1`.
-2. If Anderson's address changed, set the new one wherever Tailscale's DNS settings
-   use Anderson as a nameserver.
-3. Copy Behemoth's new Tailscale address. Replace the old one, `100.119.128.83`, in
-   `modules/microvms/anderson.nix` and `tests/deployment/anderson.nix`, in the
+   delete the old `jupiter`, `dns` and `ingress`. Rename the new ones if they got names
+   such as `jupiter-1`. The first time, delete `tycho`, `anderson`, `behemoth` and
+   `donnager` instead.
+2. If the address of `dns` changed, set the new one wherever Tailscale's DNS settings
+   use it as a nameserver.
+3. Copy the new Tailscale address of `ingress`. Replace the old one, `100.119.128.83`, in
+   `modules/microvms/dns.nix` and `tests/deployment/dns.nix`, in the
    [Teleport guide](add-teleport-machine.md#1-make-a-key), and in any public DNS
    record that uses it.
-4. [Deploy](deploy-server.md#update-the-running-server) and restart Anderson.
+4. [Deploy](deploy-server.md#update-the-running-server) and restart `dns`.
 
 **Why by hand:** Tailscale gives a machine a new address when it joins again, and
 the configuration contains the old one. **Not automated yet.**
@@ -58,7 +59,7 @@ groups is **not automated yet.**
    | AI gateway | `https://ai.cimbulka.net/sso/callback` | Only you, if possible |
 
    The long code in the Matrix URL is `providerId` in
-   `modules/microvms/behemoth.nix`.
+   `modules/microvms/matrix.nix`.
 
 2. Pocket ID shows each secret once. Save them in the
    [secrets file](edit-secrets.md#change-a-secret) as `synapse-oidc-client-secret`,
@@ -68,13 +69,13 @@ groups is **not automated yet.**
 
    | Value | Setting | File |
    | --- | --- | --- |
-   | Matrix client ID | `mas.clientId` | `modules/microvms/behemoth.nix` |
-   | AI gateway client ID | `ai-gateway.oidc.clientId` | `modules/microvms/behemoth.nix` |
-   | Your own Pocket ID user ID (the `sub` value, not your email) | `ai-gateway.oidc.adminSubject` | `modules/microvms/behemoth.nix` |
-   | Grafana client ID | `client_id` | `modules/microvms/thoth.nix` |
+   | Matrix client ID | `mas.clientId` | `modules/microvms/matrix.nix` |
+   | AI gateway client ID | `ai-gateway.oidc.clientId` | `modules/microvms/ai.nix` |
+   | Your own Pocket ID user ID (the `sub` value, not your email) | `ai-gateway.oidc.adminSubject` | `modules/microvms/ai.nix` |
+   | Grafana client ID | `client_id` | `modules/microvms/monitoring.nix` |
 
-4. [Deploy](deploy-server.md#update-the-running-server), restart Behemoth, then
-   Thoth.
+4. [Deploy](deploy-server.md#update-the-running-server), then restart `matrix`,
+   `ai` and `monitoring`.
 
 **Why by hand:** Pocket ID keeps its clients in its own database, which a reinstall
 empties. **Not automated yet:** Pocket ID has an admin API that can create clients.
@@ -83,11 +84,11 @@ empties. **Not automated yet:** Pocket ID has an admin API that can create clien
 
 **When:** after every reinstall.
 
-1. Log in to Behemoth over Tailscale and make a sign-up link for the `matyas` user,
+1. Log in to the `access` VM through Jupiter and make a sign-up link for the `matyas` user,
    which the deploy has already created:
 
    ```sh
-   ssh matyas@behemoth
+   ssh -J matyas@jupiter matyas@access.jupiter.internal.cimbulka.net
    sudo docker exec teleport-control-plane /usr/local/bin/tctl users reset matyas
    ```
 
@@ -101,9 +102,10 @@ empties. **Not automated yet:** Pocket ID has an admin API that can create clien
 
 **When:** after every reinstall, or when a provider signs the gateway out.
 
-Run this on Behemoth (`ssh matyas@behemoth`), in a terminal that doesn't save its output. Never share the
-links or codes it shows. If ChatGPT asks for it, first allow device-code login in
-your ChatGPT account.
+Run this on the `ai` VM (`ssh -J matyas@jupiter matyas@ai.jupiter.internal.cimbulka.net`),
+in a terminal that doesn't save its output. Never share the links
+or codes it shows. If ChatGPT asks for it, first allow device-code login in your ChatGPT
+account.
 
 1. Remember the installed versions, then stop the gateway:
 
@@ -171,7 +173,7 @@ and each one has to be copied to the device that uses it.
    for it.
 3. Save the token as `grafana-mcp-token` in the
    [secrets file](edit-secrets.md#change-a-secret).
-4. [Deploy](deploy-server.md#update-the-running-server) and restart Thoth.
+4. [Deploy](deploy-server.md#update-the-running-server) and restart `monitoring`.
 
 **Why by hand:** Grafana can't create service accounts from its configuration files,
 only on its website or through its API. **Not automated yet.**

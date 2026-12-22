@@ -13,5 +13,5 @@ technology. No replacement has been chosen. The plan on the `feat/opensandbox` b
   Don't build them into images.
 - Don't reserve capacity for K3s or Kata.
 - Start new sandbox work from fresh requirements. The deploy rules in `AGENTS.md` apply.
-- OpenSandbox was removed from `main` on 2026-12-06. Donnager is empty except for the shared
-  server setup, and keeps nested virtualisation and KVM access for `matyas`.
+- OpenSandbox was removed from `main` on 2026-12-06, and its VM, Donnager, with its nested
+  virtualisation in the new layout.

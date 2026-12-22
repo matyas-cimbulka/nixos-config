@@ -60,4 +60,11 @@ Follow microvm.nix's `doc/src/routed-network.md`, plus forward filtering and a s
 
 ## Changes
 - 2026-12-22: `new-layout` starts from `docs/guides-and-agent-notes` instead of `main`, because the guides and notes that part 1 updates exist only there. The user agreed.
-- 2026-12-22: Part 1 started on `feat/jupiter-role-vms`, from `new-layout` at `8cadeea1b54181e0a1c4791c76ad8a5ec28d3a46`.
+- 2026-12-22: Part 1 built on `feat/jupiter-role-vms`, from `new-layout` at `8cadeea1b54181e0a1c4791c76ad8a5ec28d3a46`.
+- 2026-12-22: The user approved these for part 1: the automatic Traefik labels and Traefik's Docker socket access are removed, because no application shares a VM with Traefik; the agents on `ai` and `matrix` serve the AI gateway and Hookshot apps, so `access` connects to neither; `jupiter`, `dns`, `ingress` and `monitoring` keep the Teleport keys of Tycho, Anderson, Behemoth and Thoth.
+- 2026-12-22: Answered: Jupiter creates Teleport's origin certificate once and passes it to `access` and `ingress`, because both must hold the same one. Only `access` gets the key. Not yet tested at runtime.
+- 2026-12-22: Still open: RAM per VM. Part 1 uses estimates that add up to 19 GiB, because the live server's Prometheus wasn't available.
+- 2026-12-22: Still open: dotted node names with `tsh ssh` and `ssh`. Agents register as `<role>.jupiter`, and a live test node has to confirm it.
+- 2026-12-22: VMs `want` Jupiter's DNS and secrets units instead of requiring them, because `requires` would restart every VM when a secret or DNS setting changes.
+- 2026-12-22: Part 1's "done when" is only partly shown. Nothing was built, because that needs a Linux builder, and the user chose to finish both parts before using the live server. Updating any one VM changes no other VM's system, but turning the AI gateway, Grafana MCP or an agent on or off also changes `access`, which holds their Teleport roles and tokens. The user accepted that on 2026-12-22, because they rarely switch those.
+- 2026-12-22: Docker VMs wait for the network and use `10.88.0.0/24` for the `proxy` network. The review found that containers could start before DHCP, and that another Docker network could take the old range on an empty volume.

@@ -1,7 +1,12 @@
 # Deploy the server
 
-Tycho is the only machine you deploy. Its configuration includes the four VMs
-(Anderson, Behemoth, Donnager and Thoth), so one command updates everything.
+> **Don't deploy this branch to the running server yet.** It renames the server and all
+> its VMs, and every renamed VM starts with empty disks. It goes live with the reinstall.
+> Until then, deploy fixes from `main`, with the guide on `main`.
+
+Jupiter is the only machine you deploy. Its configuration includes the seven VMs
+(`dns`, `ingress`, `identity`, `access`, `matrix`, `ai` and `monitoring`), so one command
+updates everything.
 
 Run all commands on your Mac, from the root of this repository.
 
@@ -16,32 +21,39 @@ Run all commands on your Mac, from the root of this repository.
    nix flake check --no-build --all-systems
    ```
 
-2. Build on Tycho and switch to the result:
+2. Build on Jupiter and switch to the result:
 
    ```sh
-   nix run nixpkgs#nixos-rebuild -- switch --target-host matyas@tycho \
-     --build-host matyas@tycho --elevate=sudo --flake .#tycho
+   nix run nixpkgs#nixos-rebuild -- switch --target-host matyas@jupiter \
+     --build-host matyas@jupiter --elevate=sudo --flake .#jupiter
    ```
 
-   Your Mac can't build Linux systems, so Tycho builds its own. `tycho` is its
+   Your Mac can't build Linux systems, so Jupiter builds its own. `jupiter` is its
    Tailscale name. If Tailscale is down, use `matyas@188.40.66.246`.
 
-3. Restart the VMs you changed. If you changed Behemoth, restart it first,
+3. Restart the VMs you changed. If you changed `access`, restart it first,
    because the others join Teleport through it (untested):
 
    ```sh
-   ssh matyas@tycho sudo systemctl restart microvm@behemoth
-   ssh matyas@tycho sudo systemctl restart microvm@thoth
+   ssh matyas@jupiter sudo systemctl restart microvm@access
+   ssh matyas@jupiter sudo systemctl restart microvm@monitoring
    ```
 
    The switch should already restart a VM whose configuration changed. Until you
    have seen that happen, restart it yourself.
 
+   `dns` and `ingress` are also in Tailscale. To log in to another VM without Teleport,
+   jump through Jupiter (untested):
+
+   ```sh
+   ssh -J matyas@jupiter matyas@matrix.jupiter.internal.cimbulka.net
+   ```
+
 4. Check that everything runs (untested):
 
    ```sh
-   ssh matyas@tycho systemctl --failed
-   ssh matyas@tycho "systemctl status 'microvm@*'"
+   ssh matyas@jupiter systemctl --failed
+   ssh matyas@jupiter "systemctl status 'microvm@*'"
    ```
 
 To go back to the previous version, run step 2 with `--rollback` after `switch`
@@ -54,14 +66,14 @@ To go back to the previous version, run step 2 with `--rollback` after `switch`
 > again afterwards.
 
 This is for the current server. A new server also needs its own disk IDs in
-`modules/hosts/tycho/disko.nix`, network card and address in
-`modules/hosts/tycho/networking.nix`, and hardware report in
-`modules/hosts/tycho/facter.json`.
+`modules/hosts/jupiter/disko.nix`, network card and address in
+`modules/hosts/jupiter/networking.nix`, and hardware report in
+`modules/hosts/jupiter/facter.json`.
 
 You need:
 
-- Tycho's SOPS age key, the private key that decrypts the server's secrets. It is
-  in 1Password, in the **Homelab AGE keys** item, under **tycho**. **Check that you
+- Jupiter's SOPS age key, the private key that decrypts the server's secrets. It is
+  in 1Password, in the **Homelab AGE keys** item, under its old name, **tycho**. **Check that you
   can read it before you erase anything.** The server's own copy is at
   `/var/lib/sops-nix/key.txt`.
 - The 1Password command-line tool, `op`, signed in.
@@ -96,7 +108,7 @@ You need:
 4. Install. This is the step that erases the disks:
 
    ```sh
-   nix run --inputs-from . nixpkgs#nixos-anywhere -- --flake .#tycho \
+   nix run --inputs-from . nixpkgs#nixos-anywhere -- --flake .#jupiter \
      --build-on remote --extra-files "$root" --target-host root@188.40.66.246
    ```
 
@@ -112,7 +124,7 @@ You need:
    system, and every machine has a new SSH identity:
 
    ```sh
-   for host in 188.40.66.246 tycho anderson behemoth donnager; do ssh-keygen -R $host; done
+   for host in 188.40.66.246 jupiter dns ingress; do ssh-keygen -R $host; done
    ssh matyas@188.40.66.246 systemctl --failed
    ```
 

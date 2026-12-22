@@ -55,7 +55,7 @@ modules may still need cleanup to follow them.
   where they express the requirement; add feature-specific options where needed.
   Generate process environment variables only when the application consumes them.
 - Deployment-specific values are mandatory, with no defaults tied to the current
-  infrastructure, such as Thoth's hostname or `lan0`. Ordinary application defaults
+  infrastructure, such as the monitoring VM's hostname or `lan0`. Ordinary application defaults
   can remain in feature modules.
 - Require a value only while its consuming feature or integration is active.
   Missing required values must fail evaluation clearly. An automatically enabled

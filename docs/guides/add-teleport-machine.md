@@ -28,8 +28,8 @@ docker run --rm \
 The command prints the public key, a line that starts with `ssh-ed25519`, and
 writes the private key to `~/teleport-enrollment/example.key`.
 
-`100.119.128.83` is Behemoth's Tailscale address. If Docker can't reach it, run the
-same image on Behemoth with `--network host` instead of `--add-host`, and mount a
+`100.119.128.83` is the `ingress` VM's Tailscale address. If Docker can't reach it, run the
+same image on `ingress` with `--network host` instead of `--add-host`, and mount a
 folder only root can read. Don't use `docker exec` in the running Teleport
 container, because it can't reach the proxy.
 
@@ -41,21 +41,22 @@ Use a new key for every machine.
    [secrets file](edit-secrets.md#change-a-secret).
 
 2. Add the public key to `deployment.teleportEnrollmentPublicKeys` in
-   `modules/hosts/tycho/default.nix`. Paste only `ssh-ed25519` and the text after
+   `modules/hosts/jupiter/default.nix`. Paste only `ssh-ed25519` and the text after
    it, without a comment. The machine's Teleport agent stays off until the key is
    there.
 
-3. A new VM also has to be connected to Teleport in
-   `modules/hosts/tycho/microvms.nix`. Ask the agent to do it the way Donnager does.
+3. A VM needs nothing else: every VM in `modules/hosts/jupiter/microvms.nix` joins
+   Teleport once its key is there. `identity`, `access`, `matrix` and `ai` are still
+   waiting for theirs.
 
-4. [Deploy](deploy-server.md#update-the-running-server). Restart Behemoth first, so
+4. [Deploy](deploy-server.md#update-the-running-server). Restart `access` first, so
    Teleport learns the key, then the new machine.
 
 5. Check that it joined and that you can log in:
 
    ```sh
    tsh ls
-   tsh ssh matyas@example
+   tsh ssh matyas@example.jupiter
    ```
 
 6. Delete the private key from your Mac:
@@ -66,7 +67,7 @@ Use a new key for every machine.
 
 ## 3. Add a machine outside this server
 
-Use this for a machine that Tycho doesn't run.
+Use this for a machine that Jupiter doesn't run.
 
 1. Make the key on that machine, so the private half never leaves it. The path must
    survive a restart:
@@ -97,10 +98,11 @@ Use this for a machine that Tycho doesn't run.
    Teleport requires `insecure` for this kind of key. The connection is still
    encrypted, but anyone who has the private key can join as this machine.
 
-3. Register it from your Mac. Teleport's admin tool, `tctl`, runs on Behemoth:
+3. Register it from your Mac. Teleport's admin tool, `tctl`, runs on the `access` VM:
 
    ```sh
-   ssh matyas@behemoth sudo docker exec -i teleport-control-plane \
+   ssh -J matyas@jupiter matyas@access.jupiter.internal.cimbulka.net \
+     sudo docker exec -i teleport-control-plane \
      /usr/local/bin/tctl create -f < example-node.yaml
    ```
 
@@ -122,5 +124,5 @@ server, register it again with step 3.
 
 If a key leaks or you retire a machine, remove its token by
 running `sudo docker exec teleport-control-plane /usr/local/bin/tctl rm token/example-node`
-on Behemoth. That stops new joins, but doesn't log out a machine
+on `access`. That stops new joins, but doesn't log out a machine
 that has already joined.

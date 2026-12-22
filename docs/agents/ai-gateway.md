@@ -2,7 +2,7 @@
 
 Last checked: 2026-12-22
 
-LiteLLM on Behemoth (`modules/containers/ai-gateway.nix`) serves Claude Code and Codex
+LiteLLM on the `ai` VM (`modules/containers/ai-gateway.nix`) serves Claude Code and Codex
 from the user's own subscriptions. Setup by hand is in the user's
 [manual steps](../guides/manual-steps.md#5-sign-in-to-the-ai-subscriptions).
 
@@ -21,7 +21,7 @@ from the user's own subscriptions. Setup by hand is in the user's
   backup covers both. It creates a missing one again. That is safe: LiteLLM's service
   sets the database password on every start, and the salt key only protects model
   credentials stored in the database, which `store_model_in_db = false` turns off.
-- `master-key` is for emergency API access: read it on Behemoth with `sudo cat`.
+- `master-key` is for emergency API access: read it on `ai` with `sudo cat`.
   Signing in to the dashboard with it is disabled.
 - The two provider directories hold rotating credentials. Treat backups of them as
   secrets. PostgreSQL needs a consistent backup.
@@ -30,20 +30,21 @@ from the user's own subscriptions. Setup by hand is in the user's
 
 A reinstall keeps these. Recreate them only if they are lost.
 
-- **Cloudflare Tunnel** (managed in the dashboard, connector on Anderson): public
-  hostname `ai.cimbulka.net`, service `https://behemoth.internal.cimbulka.net:443`, with
+- **Cloudflare Tunnel** (managed in the dashboard, connector on `ingress`): public
+  hostname `ai.cimbulka.net`, service `https://ingress.jupiter.internal.cimbulka.net:443`, with
   **HTTP Host Header** and **Origin Server Name** set to `ai.cimbulka.net` and origin TLS
   verification on. Check that the origin resolves before publishing the hostname.
 - **Cloudflare Access**: a policy that allows only the user's identity on that hostname.
-- **Tailscale policy**: only trusted clients may reach Behemoth on TCP 443. A narrow
+- **Tailscale policy**: only trusted clients may reach `ingress` on TCP 443. A narrow
   grant doesn't override a broad one, 443 also serves the other sites, and grants can't
   tell HTTP paths apart.
 
 ## Access paths
 
-- Tailnet clients resolve `ai.cimbulka.net` to Behemoth through Anderson's DNS.
-- Teleport users outside the tailnet run `tsh proxy app ai-gateway`.
-- One Traefik route serves the dashboard and inference. LiteLLM itself enforces the admin
+- Tailnet clients resolve `ai.cimbulka.net` to `ingress` through the DNS VM.
+- Teleport users outside the tailnet run `tsh proxy app ai-gateway`. The agent on `ai` serves
+  the app, so it needs that VM's Teleport key.
+- One Traefik route on `ingress` serves the dashboard and inference. LiteLLM itself enforces the admin
   role for the dashboard and a virtual key for inference.
 
 ## Client settings
@@ -60,7 +61,7 @@ reusable Tailscale credential.
 
 ## Checks after a change
 
-Building Behemoth doesn't pull or start the container images, so check on the live system:
+Building the `ai` VM doesn't pull or start the container images, so check on the live system:
 
 - `https://ai.cimbulka.net/` redirects to `/ui` and goes straight to Pocket ID, from the
   tailnet and through Cloudflare with Tailscale off. Cloudflare Access must stop
@@ -83,7 +84,7 @@ check covers only PostgreSQL.
 
 ## Ideas, not decided
 
-- **Langfuse** would run on Thoth. A gateway callback can't see local tool runs or whole
+- **Langfuse** would run on `monitoring`. A gateway callback can't see local tool runs or whole
   agent traces, so clients need their own instrumentation, endpoint, credential, redaction
   and retention. Keep telemetry secrets out of images.
 - **Hindsight** is agent memory, not monitoring. It needs opt-in memory banks with access
