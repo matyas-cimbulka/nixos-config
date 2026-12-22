@@ -5,7 +5,7 @@ let
   fixtureKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILRrD9u9iWKpWBbFj4gL+KgQF7jCKfVkLGXc3N2QvIAR";
   enrolled = import ./helpers.nix {
     inherit lib;
-    host = (config.flake.nixosConfigurations.tycho.extendModules {
+    host = (config.flake.nixosConfigurations.jupiter.extendModules {
       modules = [{ deployment.teleportEnrollmentPublicKeys.donnager = lib.mkForce fixtureKey; }];
     }).config;
   };
@@ -14,7 +14,7 @@ let
 in
 {
   flake.lib.deploymentTests.donnager = {
-    opensandbox-retired = check "Donnager must run no OpenSandbox, Docker, Kata, or sandbox SSH agent, and Tycho must not deliver the agent key."
+    opensandbox-retired = check "Donnager must run no OpenSandbox, Docker, Kata, or sandbox SSH agent, and Jupiter must not deliver the agent key."
       (let units = vm.systemd.services; in
         !(vm.deployment ? opensandbox) && !vm.virtualisation.docker.enable
         && !(units ? docker-opensandbox) && !(units ? opensandbox-prepare) && !(units ? sandbox-ssh-agent)
@@ -24,7 +24,7 @@ in
         && !(lib.any (v: builtins.elem v.mountPoint [ "/var/lib/docker" "/var/lib/opensandbox" ]) vm.microvm.volumes)
         && !(host.sops.secrets ? sandbox-personal-github-key)
         && !(vm.microvm.credentialFiles ? sandbox-personal-github-key));
-    sandbox-enrollment-retired = check "Tycho must generate and forward no sandbox enrollment credentials, and Behemoth must run no sandbox token issuer."
+    sandbox-enrollment-retired = check "Jupiter must generate and forward no sandbox enrollment credentials, and Behemoth must run no sandbox token issuer."
       (let
         broker = guest "behemoth";
         sandboxCredential = lib.hasPrefix "sandbox-";

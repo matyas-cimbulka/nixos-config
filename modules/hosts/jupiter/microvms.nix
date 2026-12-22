@@ -3,7 +3,7 @@ let
   flakeConfig = config;
 in
 {
-  flake.modules.nixos.tycho-microvms =
+  flake.modules.nixos.jupiter-microvms =
     { config, lib, ... }:
     let
       publicKeys = config.deployment.teleportEnrollmentPublicKeys;
@@ -12,7 +12,7 @@ in
         behemoth = config.microvm.vms.behemoth.config.config;
         donnager = config.microvm.vms.donnager.config.config;
         thoth = config.microvm.vms.thoth.config.config;
-        tycho = config;
+        jupiter = config;
       };
       grafanaMcpEnabled = machines.thoth.deployment.grafana.mcp.enable && machines.thoth.services.grafana.enable;
       grafanaMcpTools = [
@@ -115,17 +115,17 @@ in
       options.deployment.teleportEnrollmentPublicKeys = lib.mkOption {
         type = lib.types.attrsOf (lib.types.nullOr (lib.types.strMatching "ssh-ed25519 [A-Za-z0-9+/]+={0,2}"));
         default = {};
-        description = "Public Teleport enrollment keys for Tycho and its guests. Missing or null keys leave the corresponding agents disabled.";
+        description = "Public Teleport enrollment keys for Jupiter and its guests. Missing or null keys leave the corresponding agents disabled.";
       };
 
       config = {
       services = {
-        teleport.enable = lib.mkIf (!hasKey "tycho") false;
+        teleport.enable = lib.mkIf (!hasKey "jupiter") false;
         dnsmasq.settings.cname = [ "${teleportDomain},behemoth.${internalDomain}" ];
       };
       deployment = {
         teleport-node = { inherit proxyServer; labels.type = "server"; };
-        teleport-enrollment = { tokenName = tokenName "tycho"; inherit privateKeyFile; };
+        teleport-enrollment = { tokenName = tokenName "jupiter"; inherit privateKeyFile; };
       };
       sops = {
         secrets = {
@@ -265,7 +265,7 @@ in
             secretKeyFile = "/run/credentials/grafana.service/grafana-secret-key";
             oauthClientSecretFile = "/run/credentials/grafana.service/grafana-oidc-client-secret";
             mcp = {
-              enable = machines.tycho.deployment.enableGrafanaMcp;
+              enable = machines.jupiter.deployment.enableGrafanaMcp;
               tokenFile = "/run/credentials/grafana-mcp.service/grafana-mcp-token";
             };
           };
@@ -308,10 +308,10 @@ in
       };
 
       systemd.services = {
-        teleport = lib.mkIf (enroll "tycho") {
+        teleport = lib.mkIf (enroll "jupiter") {
           requires = [ "sops-install-secrets.service" ];
           after = [ "sops-install-secrets.service" ];
-          serviceConfig.LoadCredential = [ (credential "tycho") ];
+          serviceConfig.LoadCredential = [ (credential "jupiter") ];
         };
 
         "microvm@" = {

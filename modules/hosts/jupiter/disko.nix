@@ -9,7 +9,7 @@ let
   };
 in
 {
-  flake.modules.nixos.tycho-disko = { lib, ... }: {
+  flake.modules.nixos.jupiter-disko = { lib, ... }: {
     imports = [ inputs.disko.nixosModules.disko ];
 
     disko.devices._meta.deviceDependencies.disk.first = [
@@ -37,7 +37,7 @@ in
                 type = "btrfs";
                 extraArgs = [
                   "-L"
-                  "tycho-root"
+                  "jupiter-root"
                   "-d"
                   "raid1"
                   "-m"
@@ -79,7 +79,7 @@ in
     };
 
     fileSystems = lib.genAttrs [ "/" "/nix" "/home" "/var/log" "/var/lib/microvms" ] (_: {
-      device = lib.mkForce "/dev/disk/by-label/tycho-root";
+      device = lib.mkForce "/dev/disk/by-label/jupiter-root";
     });
 
     zramSwap = {

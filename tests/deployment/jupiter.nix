@@ -1,7 +1,7 @@
 { config, deploymentHelpers, lib, ... }:
 let
   inherit (deploymentHelpers) host guest check sameMembers bridgeName bridgeAddress internalDomain;
-  tycho = config.flake.nixosConfigurations.tycho;
+  jupiter = config.flake.nixosConfigurations.jupiter;
   guests = host.microvm.vms;
   names = builtins.attrNames guests;
   taps = lib.concatMap (name: lib.filter (interface: interface.type == "tap") (guest name).microvm.interfaces) names;
@@ -9,10 +9,10 @@ let
 in
 {
   flake.lib.deploymentTests = {
-    tycho = {
-      evaluates = builtins.deepSeq tycho.config.system.build.toplevel.drvPath true;
+    jupiter = {
+      evaluates = builtins.deepSeq jupiter.config.system.build.toplevel.drvPath true;
       standalone-home-evaluates = builtins.deepSeq config.flake.homeConfigurations.matyas-server.activationPackage.drvPath true;
-      expected-guests-are-registered = check "Tycho must register Anderson, Behemoth, Donnager, and Thoth."
+      expected-guests-are-registered = check "Jupiter must register Anderson, Behemoth, Donnager, and Thoth."
         (sameMembers names [ "anderson" "behemoth" "donnager" "thoth" ]);
       donnager-can-host-sandboxes = let
         runner = guest "donnager";
@@ -21,10 +21,10 @@ in
         (runner.microvm.hypervisor == "qemu" && runner.microvm.cpu == "host"
           && builtins.elem "kvm-intel" runner.boot.kernelModules
           && user.isNormalUser && builtins.elem "kvm" user.extraGroups);
-      retired-donnager-volumes-removed = check "Tycho must remove Donnager's retired Docker and OpenSandbox volume images."
+      retired-donnager-volumes-removed = check "Jupiter must remove Donnager's retired Docker and OpenSandbox volume images."
         (lib.all (image: builtins.elem "r ${host.microvm.stateDir}/donnager/${image}" host.systemd.tmpfiles.rules)
           [ "donnager-docker.img" "donnager-opensandbox.img" ]);
-      guest-identities-match-registration = check "Guest hostnames and TAP identities must agree with Tycho's VM registration."
+      guest-identities-match-registration = check "Guest hostnames and TAP identities must agree with Jupiter's VM registration."
         (lib.all (name: (guest name).networking.hostName == name
           && lib.any (interface: interface.type == "tap" && interface.id == "vm-${name}") (guest name).microvm.interfaces) names);
       taps-attach-to-configured-bridge = check "Every guest TAP must match the host bridge attachment rule."
@@ -48,7 +48,7 @@ in
       vm-startup-orders-after-dns = check "The host VM service template must require and start after internal DNS/DHCP."
         (builtins.elem "dnsmasq.service" host.systemd.services."microvm@".requires
           && builtins.elem "dnsmasq.service" host.systemd.services."microvm@".after);
-      host-tailscale-uses-deployment-secret = check "Tycho's own Tailscale enrollment must use its SOPS secret and wait for secret preparation."
+      host-tailscale-uses-deployment-secret = check "Jupiter's own Tailscale enrollment must use its SOPS secret and wait for secret preparation."
         (host.services.tailscale.authKeyFile == host.sops.secrets.tailscale-server-oauth.path
           && builtins.elem "sops-install-secrets.service" host.systemd.services.tailscaled-autoconnect.requires
           && builtins.elem "sops-install-secrets.service" host.systemd.services.tailscaled-autoconnect.after);

@@ -49,8 +49,8 @@ in
 
           alloy = {
             httpInterfaces = [ lanInterface ];
-            lokiEndpoint = "http://thoth.internal.cimbulka.net:3100/loki/api/v1/push";
-            tempoEndpoint = "thoth.internal.cimbulka.net:4317";
+            lokiEndpoint = "http://thoth.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
+            tempoEndpoint = "thoth.jupiter.internal.cimbulka.net:4317";
           };
 
           ai-gateway = {
@@ -144,7 +144,7 @@ in
 
                 services.grafana.loadBalancer.servers = [
                   {
-                    url = "http://thoth.internal.cimbulka.net:3000";
+                    url = "http://thoth.jupiter.internal.cimbulka.net:3000";
                   }
                 ];
               };
@@ -228,7 +228,7 @@ in
       };
 
       networking.hostName = "behemoth";
-      systemd.network.networks.lan.domains = [ "~internal.cimbulka.net" ];
+      systemd.network.networks.lan.domains = [ "~jupiter.internal.cimbulka.net" ];
 
       system.stateVersion = "26.05";
     };

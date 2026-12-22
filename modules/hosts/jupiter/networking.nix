@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.tycho-network = {
+  flake.modules.nixos.jupiter-network = {
     systemd.network = {
       links."10-wan" = {
         matchConfig.PermanentMACAddress = "90:1b:0e:fc:ee:3d";

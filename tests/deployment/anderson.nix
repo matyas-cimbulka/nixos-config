@@ -50,12 +50,12 @@ in
       (dns.mappings."cimbulka.net" == "100.119.128.83");
     internal-zone-is-excluded-from-public-wildcard = check "The internal zone must remain distinct from the public wildcard mapping."
       (anderson.services.blocky.settings.customDNS.filterUnmappedTypes
-        && lib.hasInfix "${internalDomain}." dns.zone
+        && lib.hasPrefix "internal.cimbulka.net." dns.zone && lib.hasSuffix ".internal.cimbulka.net" internalDomain
         && lib.hasInfix "TXT" dns.zone);
-    host-public-dns-aliases-follow-ingress = check "Tycho's internal DNS aliases must route ID and Grafana hostnames to Behemoth."
+    host-public-dns-aliases-follow-ingress = check "Jupiter's internal DNS aliases must route ID and Grafana hostnames to Behemoth."
       (builtins.elem "${behemoth.deployment.pocket-id.domain},${internalHost behemoth}" host.services.dnsmasq.settings.cname
         && builtins.elem "${(guest "thoth").deployment.grafana.domain},${internalHost behemoth}" host.services.dnsmasq.settings.cname);
-    teleport-dns-follows-internal-ingress = check "Anderson must route the Teleport hostname to Tycho's internal DNS without changing the LAN's default DNS route."
+    teleport-dns-follows-internal-ingress = check "Anderson must route the Teleport hostname to Jupiter's internal DNS without changing the LAN's default DNS route."
       (let
         lanNetwork = anderson.systemd.network.networks.lan;
         domain = behemoth.deployment.teleport-control-plane.domain;

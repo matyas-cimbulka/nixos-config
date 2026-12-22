@@ -23,7 +23,7 @@ in
       ];
 
       systemd.network.networks.lan = {
-        domains = [ "~internal.cimbulka.net" ];
+        domains = [ "~jupiter.internal.cimbulka.net" ];
         networkConfig.DNSDefaultRoute = true;
       };
 
@@ -32,7 +32,7 @@ in
         microvm.interfaceName = "lan0";
         alloy = {
           httpInterfaces = [ lanInterface ];
-          lokiEndpoint = "http://thoth.internal.cimbulka.net:3100/loki/api/v1/push";
+          lokiEndpoint = "http://thoth.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
         };
         grafana = {
           domain = "grafana.cimbulka.net";
@@ -42,9 +42,9 @@ in
         prometheus = {
           interfaces = [ lanInterface ];
           systemTargets = {
-            tycho = "10.77.0.1:12345";
-            anderson = "anderson.internal.cimbulka.net:12345";
-            behemoth = "behemoth.internal.cimbulka.net:12345";
+            jupiter = "10.77.0.1:12345";
+            anderson = "anderson.jupiter.internal.cimbulka.net:12345";
+            behemoth = "behemoth.jupiter.internal.cimbulka.net:12345";
           };
         };
         tempo = {
@@ -83,8 +83,8 @@ in
               {
                 targets = [
                   "10.77.0.1:9250"
-                  "anderson.internal.cimbulka.net:9250"
-                  "behemoth.internal.cimbulka.net:9250"
+                  "anderson.jupiter.internal.cimbulka.net:9250"
+                  "behemoth.jupiter.internal.cimbulka.net:9250"
                 ];
               }
             ];
@@ -93,16 +93,16 @@ in
             job_name = "pocket-id";
             metrics_path = "/metrics";
             static_configs = [
-              { targets = [ "behemoth.internal.cimbulka.net:9464" ]; }
+              { targets = [ "behemoth.jupiter.internal.cimbulka.net:9464" ]; }
             ];
           }
           {
             job_name = "docker";
-            static_configs = [ { targets = [ "behemoth.internal.cimbulka.net:8081" ]; } ];
+            static_configs = [ { targets = [ "behemoth.jupiter.internal.cimbulka.net:8081" ]; } ];
           }
           {
             job_name = "traefik";
-            static_configs = [ { targets = [ "behemoth.internal.cimbulka.net:8080" ]; } ];
+            static_configs = [ { targets = [ "behemoth.jupiter.internal.cimbulka.net:8080" ]; } ];
           }
         ];
       };

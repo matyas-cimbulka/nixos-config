@@ -15,13 +15,13 @@ let
   lokiEndpoint = "http://${internalHost thoth}:${toString thoth.services.loki.configuration.server.http_listen_port}/loki/api/v1/push";
   tempoEndpoint = "${internalHost thoth}:${toString thoth.deployment.tempo.otlpPort}";
   oauth = thoth.services.grafana.settings."auth.generic_oauth";
-  disabledHost = (config.flake.nixosConfigurations.tycho.extendModules {
+  disabledHost = (config.flake.nixosConfigurations.jupiter.extendModules {
     modules = [{ deployment.enableGrafanaMcp = lib.mkForce false; }];
   }).config;
   disabledThoth = disabledHost.microvm.vms.thoth.config.config;
   mcpResources = behemoth.deployment.teleport-control-plane.startupResources;
   resource = kind: name: lib.findFirst (r: r.kind == kind && r.metadata.name == name) {} mcpResources;
-  tunnelHost = (config.flake.nixosConfigurations.tycho.extendModules {
+  tunnelHost = (config.flake.nixosConfigurations.jupiter.extendModules {
     modules = [{ deployment.grafanaHookshotPublicKey = lib.mkForce "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILRrD9u9iWKpWBbFj4gL+KgQF7jCKfVkLGXc3N2QvIAR"; }];
   }).config;
   tunnel = import ./helpers.nix { host = tunnelHost; inherit lib; };

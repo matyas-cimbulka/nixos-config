@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.tycho-microvm-bridge = {
+  flake.modules.nixos.jupiter-microvm-bridge = {
     systemd.network = {
       netdevs.microvm-br.netdevConfig = {
         Kind = "bridge";
@@ -53,12 +53,12 @@
           dhcp-range = [ "10.77.0.10,10.77.0.254,255.255.255.0,12h" ];
           dhcp-option = [ "option:router,10.77.0.1" "option:dns-server,10.77.0.1" "option:domain-name" ];
 
-          domain = "internal.cimbulka.net";
-          local = "/internal.cimbulka.net/";
+          domain = "jupiter.internal.cimbulka.net";
+          local = "/jupiter.internal.cimbulka.net/";
 
           cname = [
-            "id.cimbulka.net,behemoth.internal.cimbulka.net"
-            "grafana.cimbulka.net,behemoth.internal.cimbulka.net"
+            "id.cimbulka.net,behemoth.jupiter.internal.cimbulka.net"
+            "grafana.cimbulka.net,behemoth.jupiter.internal.cimbulka.net"
           ];
 
           dhcp-fqdn = true;

@@ -9,13 +9,13 @@ let
   traceEndpoint = "http://${proxy.gateway}:4318/v1/traces";
   grafana = behemoth.deployment.traefik.dynamicConfig.http;
   fixtureKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILRrD9u9iWKpWBbFj4gL+KgQF7jCKfVkLGXc3N2QvIAR";
-  enrollmentHost = (config.flake.nixosConfigurations.tycho.extendModules {
+  enrollmentHost = (config.flake.nixosConfigurations.jupiter.extendModules {
     modules = [{ deployment.teleportEnrollmentPublicKeys.behemoth = lib.mkForce fixtureKey; }];
   }).config;
   enrollment = import ./helpers.nix { host = enrollmentHost; inherit lib; };
   enrolledBehemoth = enrollment.guest "behemoth";
   withoutEnrollment = overrides: let
-    host = (config.flake.nixosConfigurations.tycho.extendModules { modules = [ overrides ]; }).config;
+    host = (config.flake.nixosConfigurations.jupiter.extendModules { modules = [ overrides ]; }).config;
     guest = (import ./helpers.nix { inherit host lib; }).guest "behemoth";
     controlPlane = guest.virtualisation.oci-containers.containers.teleport-control-plane;
   in !guest.services.teleport.enable
@@ -62,8 +62,8 @@ in
         (lib.hasInfix "$CREDENTIALS_DIRECTORY/litellm-oidc-client-secret" behemoth.systemd.services.ai-gateway-prepare.script)
         "/run/credentials/ai-gateway-prepare.service/litellm-oidc-client-secret";
     };
-    ai-gateway-secrets-follow-behemoth = check "Behemoth's profile enables the gateway; Tycho provisions its secrets only then."
-      (let off = (config.flake.nixosConfigurations.tycho.extendModules {
+    ai-gateway-secrets-follow-behemoth = check "Behemoth's profile enables the gateway; Jupiter provisions its secrets only then."
+      (let off = (config.flake.nixosConfigurations.jupiter.extendModules {
           modules = [{ microvm.vms.behemoth.config.deployment.ai-gateway.enable = lib.mkForce false; }];
         }).config;
       in behemoth.deployment.ai-gateway.enable && host.sops.secrets ? litellm-oidc-client-secret
@@ -150,7 +150,7 @@ in
         && !(enrollmentHost.sops.secrets ? behemoth-teleport-enrollment-public-key)
         && token.spec.bound_keypair.recovery.mode == "insecure"
         && builtins.elem "--apply-on-startup=/etc/teleport/enrollment.json" teleport.cmd);
-    remaining-machines-enroll = check "Anderson, Thoth and Tycho must have matching startup tokens and durable native identities."
+    remaining-machines-enroll = check "Anderson, Thoth and Jupiter must have matching startup tokens and durable native identities."
       (let
         endpoint = "${behemoth.deployment.teleport-control-plane.domain}:443";
         tokens = builtins.filter (resource: resource.kind == "token") startupResources;
@@ -172,9 +172,9 @@ in
           }
           && lib.all (credential: builtins.stringLength "opt/io.systemd.credentials/${credential}" <= 55)
             (builtins.attrNames vm.microvm.credentialFiles);
-        tychoKey = host.sops.secrets.tycho-teleport-enrollment-key.path;
-      in vmMatches "anderson" && vmMatches "thoth" && nodeMatches "tycho" "server" host
-        && builtins.elem "teleport-join-key:${tychoKey}" host.systemd.services.teleport.serviceConfig.LoadCredential
+        jupiterKey = host.sops.secrets.jupiter-teleport-enrollment-key.path;
+      in vmMatches "anderson" && vmMatches "thoth" && nodeMatches "jupiter" "server" host
+        && builtins.elem "teleport-join-key:${jupiterKey}" host.systemd.services.teleport.serviceConfig.LoadCredential
         && host.services.teleport.settings.teleport.join_params.bound_keypair.static_key_path == "/run/credentials/teleport.service/teleport-join-key"
         && builtins.elem "sops-install-secrets.service" host.systemd.services.teleport.after
         && builtins.elem "${behemoth.deployment.teleport-control-plane.domain},${internalHost behemoth}" host.services.dnsmasq.settings.cname);
@@ -316,7 +316,7 @@ in
         && lib.any (entry: entry.name == "hookshot-webhook" && entry.uri == "http://127.0.0.1:9900"
           && entry.labels.access == "hookshot-webhook") app.apps
         && hookshot.ports == [ "127.0.0.1:9900:9000" ]);
-    dns-server-follows-host-bridge = check "Traefik container DNS must use Tycho's bridge DNS service."
+    dns-server-follows-host-bridge = check "Traefik container DNS must use Jupiter's bridge DNS service."
       (behemoth.deployment.traefik.dnsServer == deploymentHelpers.bridgeAddress
         && builtins.elem "--dns=${deploymentHelpers.bridgeAddress}" containers.traefik.extraOptions);
   };

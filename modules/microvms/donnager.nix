@@ -16,11 +16,11 @@ in
       teleport-node.labels.type = "vm";
       alloy = {
         httpInterfaces = [ config.deployment.microvm.interfaceName ];
-        lokiEndpoint = "http://thoth.internal.cimbulka.net:3100/loki/api/v1/push";
+        lokiEndpoint = "http://thoth.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
       };
     };
     systemd.network = {
-      networks.lan.domains = [ "~internal.cimbulka.net" ];
+      networks.lan.domains = [ "~jupiter.internal.cimbulka.net" ];
       # The inherited --dns gate times out even when lookups succeed on the LAN.
       wait-online.extraArgs = lib.mkForce [ "--interface=${config.deployment.microvm.interfaceName}" "--ipv4" ];
     };

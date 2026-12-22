@@ -30,7 +30,7 @@ in
         };
         alloy = {
           httpInterfaces = [ lanInterface ];
-          lokiEndpoint = "http://thoth.internal.cimbulka.net:3100/loki/api/v1/push";
+          lokiEndpoint = "http://thoth.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
         };
         tailscale-dns = {
           dnsInterfaces = [ "tailscale0" ];
@@ -72,7 +72,7 @@ in
 
       networking.hostName = "anderson";
       systemd.network = {
-        networks.lan.domains = [ "~internal.cimbulka.net" ];
+        networks.lan.domains = [ "~jupiter.internal.cimbulka.net" ];
         # The inherited --dns check times out with Anderson's split DNS.
         wait-online.extraArgs = lib.mkForce [ "--ipv4" ];
       };

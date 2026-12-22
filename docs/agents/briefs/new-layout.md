@@ -60,3 +60,4 @@ Follow microvm.nix's `doc/src/routed-network.md`, plus forward filtering and a s
 
 ## Changes
 - 2026-12-22: `new-layout` starts from `docs/guides-and-agent-notes` instead of `main`, because the guides and notes that part 1 updates exist only there. The user agreed.
+- 2026-12-22: Part 1 started on `feat/jupiter-role-vms`, from `new-layout` at `8cadeea1b54181e0a1c4791c76ad8a5ec28d3a46`.

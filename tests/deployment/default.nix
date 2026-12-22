@@ -1,6 +1,6 @@
 { inputs, config, lib, ... }:
 let
-  targetSystem = config.flake.nixosConfigurations.tycho.config.nixpkgs.hostPlatform.system;
+  targetSystem = config.flake.nixosConfigurations.jupiter.config.nixpkgs.hostPlatform.system;
 in
 {
   imports = [
@@ -17,7 +17,7 @@ in
   config = {
     _module.args.deploymentHelpers = import ./helpers.nix {
       inherit lib;
-      host = config.flake.nixosConfigurations.tycho.config;
+      host = config.flake.nixosConfigurations.jupiter.config;
     };
     perSystem = { pkgs, system, ... }: {
       checks = lib.optionalAttrs (system == targetSystem) (lib.mapAttrs'
