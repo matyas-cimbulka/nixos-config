@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.ai-gateway = { config, lib, options, pkgs, ... }:
+  flake.modules.nixos.ai-gateway = { config, lib, pkgs, ... }:
     let
       cfg = config.deployment.ai-gateway;
       inherit (lib) mkIf mkOption types;
@@ -70,28 +70,11 @@
         };
       };
 
-      config = mkIf cfg.enable (lib.mkMerge [ {
-        assertions = [
-          {
-            assertion = config.virtualisation.docker.enable && config.virtualisation.oci-containers.backend == "docker";
-            message = "The AI gateway requires the Docker OCI backend.";
-          }
-          {
-            assertion = container ? traefik;
-            message = "The AI gateway requires a local Traefik container for private HTTPS.";
-          }
-        ];
-
-        # LiteLLM authenticates the dashboard (Pocket ID admin) and inference (virtual keys).
-        deployment.traefik.dynamicConfig.http = {
-          routers.ai-gateway = {
-            rule = "Host(`${cfg.host}`)";
-            entryPoints = [ "websecure" ];
-            service = "ai-gateway";
-            observability = { accessLogs = false; tracing = false; }; # Keep OIDC callbacks out of ingress telemetry.
-          };
-          services.ai-gateway.loadBalancer.servers = [{ url = "http://litellm:4000"; }];
-        };
+      config = mkIf cfg.enable {
+        assertions = [{
+          assertion = config.virtualisation.docker.enable && config.virtualisation.oci-containers.backend == "docker";
+          message = "The AI gateway requires the Docker OCI backend.";
+        }];
 
         virtualisation.oci-containers.containers = {
           litellm = {
@@ -202,13 +185,6 @@
           };
         };
         environment.etc."ai-gateway/claude-enrollment.json".source = bridgeConfig;
-      }
-      # Teleport users off the tailnet reach LiteLLM as an app over the proxy network.
-      (lib.optionalAttrs (options ? deployment.teleport-control-plane) {
-        deployment.teleport-control-plane = {
-          apps = [{ name = "ai-gateway"; uri = "http://litellm:4000"; labels.access = "ai-gateway"; }];
-          startupResources = [{ kind = "role"; version = "v7"; metadata.name = "ai-gateway"; spec.allow.app_labels.access = "ai-gateway"; }];
-        };
-      }) ]);
+      };
     };
 }

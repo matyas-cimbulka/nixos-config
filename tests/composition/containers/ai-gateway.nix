@@ -2,13 +2,8 @@
 let
   inherit (compositionHelpers) mkSystem extend check;
   modules = config.flake.modules.nixos;
-  system = mkSystem [ modules.docker modules.docker-proxy modules.traefik modules.ai-gateway ] { deployment = {
+  system = mkSystem [ modules.docker modules.docker-proxy modules.ai-gateway ] { deployment = {
     docker-proxy = { subnet = "172.30.0.0/24"; gateway = "172.30.0.1"; };
-    traefik = {
-      portsByInterface = { lan0 = [ 443 ]; tailscale0 = [ 443 ]; };
-      dnsServer = "1.1.1.1"; acmeEmail = "admin@example.invalid";
-      environmentFile = "/run/test-secrets/traefik.env";
-    };
     ai-gateway = {
       enable = true;
       host = "ai.example.invalid";
@@ -28,15 +23,6 @@ in
   flake.lib.compositionTests.ai-gateway = {
     backends-are-not-published = check "The gateway requires three running backends, none published on the host."
       (lib.all (name: c ? ${name} && c.${name}.ports == []) [ "litellm" "litellm-postgres" "claude-bridge" ]);
-    one-router-for-dashboard-and-inference = check "One HTTPS router must send every client for the host to LiteLLM, which authenticates."
-      (active.deployment.traefik.dynamicConfig.http.routers == {
-        ai-gateway = {
-          rule = "Host(`ai.example.invalid`)";
-          entryPoints = [ "websecure" ];
-          service = "ai-gateway";
-          observability = { accessLogs = false; tracing = false; };
-        };
-      } && c.traefik.ports == [ "443:443" ]);
     models-route-by-provider-prefix = check "Wildcards must send claude-* to the bridge and gpt-*/codex-* to ChatGPT, with model discovery."
       (liteSettings.model_list == [
         { model_name = "claude-*"; litellm_params = { model = "anthropic/claude-*"; api_base = "http://claude-bridge:8317"; api_key = "os.environ/CLAUDE_BRIDGE_KEY"; }; }
@@ -63,7 +49,7 @@ in
       (let env = c.litellm.environment; in
         env.PROXY_BASE_URL == "https://ai.example.invalid" && env.AUTO_REDIRECT_UI_LOGIN_TO_SSO == "true"
         && env.DOCS_URL == "/docs" && env.ROOT_REDIRECT_URL == "/ui");
-    inactive-removes-stack = check "Turning the gateway off must leave no backends or routers."
-      (!((containers inactive) ? litellm) && !(inactive.deployment.traefik.dynamicConfig ? http));
+    inactive-removes-stack = check "Turning the gateway off must leave no backends."
+      (!((containers inactive) ? litellm));
   };
 }

@@ -17,7 +17,7 @@ in
   config = {
     _module.args.deploymentHelpers = import ./helpers.nix {
       inherit lib;
-      host = config.flake.nixosConfigurations.jupiter.config;
+      system = config.flake.nixosConfigurations.jupiter;
     };
     perSystem = { pkgs, system, ... }: {
       checks = lib.optionalAttrs (system == targetSystem) (lib.mapAttrs'

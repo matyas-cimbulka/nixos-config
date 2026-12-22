@@ -4,8 +4,6 @@
     let
       cfg = config.deployment.pocket-id;
       containers = config.virtualisation.oci-containers.containers;
-      traefikIntegrationEnabled =
-        builtins.hasAttr "traefik" containers && !cfg.overrideTraefikIntegration;
       alloyIntegrationEnabled = config.services.alloy.enable && !cfg.overrideAlloyIntegration;
     in
     {
@@ -29,14 +27,9 @@
           default = 9464;
           description = "TCP port used for the Prometheus listener and host publication.";
         };
-        overrideTraefikIntegration = lib.mkOption {
-          type = lib.types.bool;
-          default = false;
-          description = "Disable automatic routing through the local Traefik container.";
-        };
         domain = lib.mkOption {
           type = lib.types.str;
-          description = "Public DNS hostname of Pocket ID, used for its HTTPS URL and proxy routing.";
+          description = "Public DNS hostname of Pocket ID, used for its HTTPS URL.";
         };
         trustedProxies = lib.mkOption {
           type = lib.types.listOf lib.types.str;
@@ -86,15 +79,6 @@
               assertion = config.virtualisation.oci-containers.backend == "docker";
               message = "The Pocket ID container requires the Docker OCI backend.";
             }
-            {
-              assertion =
-                !traefikIntegrationEnabled
-                || (
-                  builtins.elem "proxy" containers.pocket-id.networks
-                  && builtins.elem "proxy" containers.traefik.networks
-                );
-              message = "Pocket ID's local Traefik integration requires both containers on the proxy network. Attach both to proxy or set deployment.pocket-id.overrideTraefikIntegration = true.";
-            }
           ];
 
           virtualisation.oci-containers.containers.pocket-id = {
@@ -128,19 +112,9 @@
               ANALYTICS_DISABLED = "true";
               LOG_JSON = "true";
             };
-
-            labels = lib.mkIf traefikIntegrationEnabled {
-              "traefik.enable" = "true";
-              "traefik.docker.network" = "proxy";
-
-              "traefik.http.routers.pocket-id.rule" = "Host(`${cfg.domain}`)";
-              "traefik.http.routers.pocket-id.entrypoints" = "websecure";
-              "traefik.http.routers.pocket-id.service" = "pocket-id";
-              "traefik.http.routers.pocket-id.tls.certresolver" = "letsencrypt";
-
-              "traefik.http.services.pocket-id.loadbalancer.server.port" = "1411";
-            };
           };
+          systemd.services.${containers.pocket-id.serviceName}.unitConfig.RequiresMountsFor =
+            lib.optional (lib.hasPrefix "/" cfg.dataVolume) cfg.dataVolume;
         }
         (lib.mkIf alloyIntegrationEnabled {
           assertions = [

@@ -22,17 +22,10 @@ let
     deployment.pocket-id = builtins.removeAttrs settings.deployment.pocket-id [ name ];
   });
   noTrustedProxy = extend active { deployment.pocket-id.trustedProxies = lib.mkForce []; };
-  ingress = extend active {
-    imports = [ modules.docker-proxy ];
-    deployment.docker-proxy = { subnet = "172.30.0.0/24"; gateway = "172.30.0.1"; };
-    # Native OCI declaration verifies composition follows actual container presence.
-    virtualisation.oci-containers.containers.traefik.image = "example.invalid/traefik:test";
-  };
-  ingressOptOut = extend ingress { deployment.pocket-id.overrideTraefikIntegration = true; };
-  wrongNetwork = extend ingress { virtualisation.oci-containers.containers.pocket-id.networks = [ "private" ]; };
-  tracing = extend ingress {
-    imports = [ modules.alloy ];
+  tracing = extend active {
+    imports = [ modules.docker-proxy modules.alloy ];
     deployment = {
+      docker-proxy = { subnet = "172.30.0.0/24"; gateway = "172.30.0.1"; };
       cadvisor.metricsInterface = "metrics0";
       alloy = { httpInterfaces = [ "metrics0" ]; overrideLokiIntegration = true; tempoEndpoint = "tempo.example.invalid:4317"; };
     };
@@ -50,8 +43,11 @@ in
         && (container active).volumes == [ "test-pocket-data:/app/data" ]);
     empty-trusted-proxies-disables-trust = check "An explicit empty trusted-proxy list should disable proxy trust."
       ((container noTrustedProxy).environment.TRUST_PROXY == "false");
-    standalone-has-no-ingress-labels-or-app-publication = check "Standalone Pocket ID should publish only internal metrics and no Traefik labels."
-      ((container active).labels == {} && (container active).ports == [ "9464:9464" ]);
+    app-port-is-left-to-the-deployment = check "Pocket ID should publish only its metrics and leave its application port to the deployment."
+      ((container active).ports == [ "9464:9464" ]);
+    waits-for-a-mounted-data-directory = check "Pocket ID should wait for a host data directory's mount, and need none for a Docker volume."
+      (let mounts = configuration: configuration.config.systemd.services.docker-pocket-id.unitConfig.RequiresMountsFor; in
+        mounts active == [] && mounts (extend active { deployment.pocket-id.dataVolume = lib.mkForce "/var/lib/test-pocket"; }) == [ "/var/lib/test-pocket" ]);
     metrics-defaults-on = check "Pocket ID should enable Prometheus on its separate internal metrics port."
       ((container active).environment.OTEL_METRICS_EXPORTER == "prometheus"
         && ports active "metrics0" == [ 9464 ] && active.config.networking.firewall.allowedTCPPorts == []);
@@ -77,13 +73,6 @@ in
       (failedAssertion noDocker "The Pocket ID container requires Docker.");
     requires-docker-backend = check "Pocket ID should assert its actual OCI backend."
       (failedAssertion podman "The Pocket ID container requires the Docker OCI backend.");
-    native-traefik-container-activates-routing = check "Actual Traefik container presence should activate Pocket ID routing."
-      ((container ingress).labels."traefik.enable" == "true"
-        && (container ingress).labels."traefik.http.routers.pocket-id.rule" == "Host(`id.example.invalid`)");
-    ingress-opt-out-removes-labels = check "Pocket ID's ingress opt-out should remove its automatic routing labels."
-      ((container ingressOptOut).labels == {});
-    local-ingress-requires-shared-network = check "Local ingress should assert the shared proxy-network requirement."
-      (failedAssertion wrongNetwork "Pocket ID's local Traefik integration requires both containers on the proxy network. Attach both to proxy or set deployment.pocket-id.overrideTraefikIntegration = true.");
     tracing-defaults-on-with-alloy = check "Pocket ID should send traces through the shared Alloy receiver."
       ((container tracing).environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT == "http://172.30.0.1:4318/v1/traces"
         && tracing.config.environment.etc ? "alloy/traces.alloy");

@@ -1,31 +1,28 @@
-{ config, deploymentHelpers, lib, ... }:
+{ deploymentHelpers, lib, ... }:
 let
   inherit (deploymentHelpers) host guest check credentialWiring sameMembers internalHost targets job tcpPorts bridgeAddress commandValue;
   monitoring = guest "monitoring";
   dns = guest "dns";
-  behemoth = guest "behemoth";
+  ingress = guest "ingress";
+  identity = guest "identity";
   lan = monitoring.deployment.microvm.interfaceName;
-  containers = behemoth.virtualisation.oci-containers.containers;
+  containers = ingress.virtualisation.oci-containers.containers;
   sources = monitoring.services.grafana.provision.datasources.settings.datasources;
   source = uid: lib.findFirst (entry: entry.uid == uid) (throw "Missing Grafana ${uid} data source.") sources;
-  remoteMachines = [ host dns behemoth ];
-  remoteAddresses = [ bridgeAddress (internalHost dns) (internalHost behemoth) ];
-  exporterTargets = port: lib.imap0 (index: machine: "${builtins.elemAt remoteAddresses index}:${toString (port machine)}") remoteMachines;
+  remoteMachines = [ host ] ++ map guest (lib.remove "monitoring" (builtins.attrNames host.microvm.vms));
+  tailnetMachines = [ host dns ingress ];
+  dockerMachines = builtins.filter (machine: machine.virtualisation.docker.enable) remoteMachines;
+  addressOf = machine: if machine.networking.hostName == host.networking.hostName then bridgeAddress else internalHost machine;
+  exporterTargets = port: map (machine: "${addressOf machine}:${toString (port machine)}");
   traefikMetricsPort = lib.removePrefix ":" (commandValue "--entrypoints.traefik.address=" containers.traefik.cmd);
   lokiEndpoint = "http://${internalHost monitoring}:${toString monitoring.services.loki.configuration.server.http_listen_port}/loki/api/v1/push";
-  tempoEndpoint = "${internalHost monitoring}:${toString monitoring.deployment.tempo.otlpPort}";
   oauth = monitoring.services.grafana.settings."auth.generic_oauth";
-  disabledHost = (config.flake.nixosConfigurations.jupiter.extendModules {
-    modules = [{ deployment.enableGrafanaMcp = lib.mkForce false; }];
-  }).config;
-  disabledMonitoring = disabledHost.microvm.vms.monitoring.config.config;
-  mcpResources = behemoth.deployment.teleport-control-plane.startupResources;
+  disabled = deploymentHelpers.extendHost { deployment.enableGrafanaMcp = lib.mkForce false; };
+  disabledMonitoring = disabled.guest "monitoring";
+  mcpResources = deploymentHelpers.startupResources;
   resource = kind: name: lib.findFirst (r: r.kind == kind && r.metadata.name == name) {} mcpResources;
-  tunnelHost = (config.flake.nixosConfigurations.jupiter.extendModules {
-    modules = [{ deployment.grafanaHookshotPublicKey = lib.mkForce "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILRrD9u9iWKpWBbFj4gL+KgQF7jCKfVkLGXc3N2QvIAR"; }];
-  }).config;
-  tunnel = import ./helpers.nix { host = tunnelHost; inherit lib; };
-  idUrl = "https://${behemoth.deployment.pocket-id.domain}";
+  tunnel = deploymentHelpers.extendHost { deployment.grafanaHookshotPublicKey = lib.mkForce deploymentHelpers.fixtureKey; };
+  idUrl = "https://${identity.deployment.pocket-id.domain}";
 in
 {
   flake.lib.deploymentTests.monitoring = {
@@ -33,7 +30,7 @@ in
       (let
         unit = (tunnel.guest "monitoring").systemd.services.grafana-hookshot-tunnel;
         settings = builtins.fromJSON (builtins.readFile unit.environment.TBOT_CONFIG_FILE);
-        resources = (tunnel.guest "behemoth").deployment.teleport-control-plane.startupResources;
+        resources = tunnel.startupResources;
         find = kind: lib.findFirst (r: r.kind == kind && r.metadata.name == "grafana-hookshot") {} resources;
       in settings.services == [{ type = "application-tunnel"; app_name = "hookshot-webhook"; listen = "tcp://127.0.0.1:9900"; }]
         && (find "role").spec.allow == { app_labels.access = "hookshot-webhook"; }
@@ -41,7 +38,7 @@ in
         && (find "token").spec.bot_name == "grafana-hookshot"
         && tunnel.credentialWiring {
           vm = "monitoring"; service = "grafana-hookshot-tunnel"; name = "hookshot-tbot-key";
-          source = tunnelHost.sops.secrets.hookshot-tbot-key.path;
+          source = tunnel.host.sops.secrets.hookshot-tbot-key.path;
           consumedPaths = [ settings.onboarding.bound_keypair.static_private_key_path ];
         });
     grafana-mcp-credential-wiring = credentialWiring {
@@ -50,7 +47,7 @@ in
       consumedPaths = [ monitoring.systemd.services.grafana-mcp.environment.GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE ];
     };
     grafana-mcp-opt-out = check "Disabling Grafana MCP should remove its service, credential, and Teleport app."
-      (!(disabledMonitoring.systemd.services ? grafana-mcp) && !(disabledHost.sops.secrets ? grafana-mcp-token)
+      (!(disabledMonitoring.systemd.services ? grafana-mcp) && !(disabled.host.sops.secrets ? grafana-mcp-token)
         && !(disabledMonitoring.services.teleport.settings ? app_service));
     grafana-mcp-teleport-registration = check "The monitoring VM should register the loopback MCP app using its existing node identity and an expanded join token."
       (monitoring.services.teleport.settings.ssh_service.enabled
@@ -112,45 +109,42 @@ in
     system-scrape-targets-follow-exporters = check "The monitoring VM must scrape local Alloy and each deployed remote Alloy using its effective port."
       (lib.all (machine: machine.services.alloy.enable) (remoteMachines ++ [ monitoring ])
         && sameMembers (targets monitoring "system")
-          ([ "127.0.0.1:${toString monitoring.deployment.alloy.httpPort}" ] ++ exporterTargets (machine: machine.deployment.alloy.httpPort))
+          ([ "127.0.0.1:${toString monitoring.deployment.alloy.httpPort}" ] ++ exporterTargets (machine: machine.deployment.alloy.httpPort) remoteMachines)
         && (job monitoring "system").metrics_path == "/api/v0/component/prometheus.exporter.unix.system/metrics");
     system-scrape-targets-have-machine-labels = check "Each system scrape address must carry its machine name as a static target label."
       (let
         configs = (job monitoring "system").static_configs;
         expected = lib.zipLists (remoteMachines ++ [ monitoring ])
-          (exporterTargets (machine: machine.deployment.alloy.httpPort) ++ [ "127.0.0.1:${toString monitoring.deployment.alloy.httpPort}" ]);
+          (exporterTargets (machine: machine.deployment.alloy.httpPort) remoteMachines ++ [ "127.0.0.1:${toString monitoring.deployment.alloy.httpPort}" ]);
       in lib.all ({ fst, snd }: lib.any (entry:
         builtins.elem snd entry.targets && (entry.labels.machine or null) == fst.networking.hostName
       ) configs) expected);
     tailscale-scrape-targets-follow-exporters = check "The monitoring VM must scrape each deployed Tailscale metrics listener using its effective port."
-      (lib.all (machine: machine.services.tailscale.enable && !machine.deployment.tailscale.overrideMetricsIntegration) remoteMachines
-        && sameMembers (targets monitoring "tailscale") (exporterTargets (machine: machine.deployment.tailscale.metricsPort))
+      (lib.all (machine: machine.services.tailscale.enable && !machine.deployment.tailscale.overrideMetricsIntegration) tailnetMachines
+        && sameMembers (targets monitoring "tailscale") (exporterTargets (machine: machine.deployment.tailscale.metricsPort) tailnetMachines)
         && (job monitoring "tailscale").metrics_path == "/metrics");
-    pocket-id-scrape-follows-exporter = check "Pocket ID scraping must target Behemoth's active Prometheus listener."
-      (containers.pocket-id.environment.OTEL_METRICS_EXPORTER == "prometheus"
-        && targets monitoring "pocket-id" == [ "${internalHost behemoth}:${toString behemoth.deployment.pocket-id.metricsPort}" ]
+    pocket-id-scrape-follows-exporter = check "Pocket ID scraping must target the identity VM's active Prometheus listener."
+      (identity.virtualisation.oci-containers.containers.pocket-id.environment.OTEL_METRICS_EXPORTER == "prometheus"
+        && targets monitoring "pocket-id" == [ "${internalHost identity}:${toString identity.deployment.pocket-id.metricsPort}" ]
         && (job monitoring "pocket-id").metrics_path == "/metrics");
-    cadvisor-scrape-follows-exporter = check "Docker scraping must target Behemoth's enabled cAdvisor port."
-      (behemoth.services.cadvisor.enable
-        && targets monitoring "docker" == [ "${internalHost behemoth}:${toString behemoth.services.cadvisor.port}" ]);
+    cadvisor-scrape-follows-exporter = check "Docker scraping must target cAdvisor on every VM that runs Docker."
+      (lib.all (machine: machine.services.cadvisor.enable) dockerMachines
+        && sameMembers (targets monitoring "docker") (exporterTargets (machine: machine.services.cadvisor.port) dockerMachines));
     traefik-scrape-follows-exporter = check "Traefik scraping must follow the deployed metrics entrypoint and internal exposure."
-      (targets monitoring "traefik" == [ "${internalHost behemoth}:${traefikMetricsPort}" ]
+      (targets monitoring "traefik" == [ "${internalHost ingress}:${traefikMetricsPort}" ]
         && commandValue "--metrics.prometheus.entrypoint=" containers.traefik.cmd == "traefik"
-        && builtins.elem (lib.toInt traefikMetricsPort) behemoth.deployment.traefik.portsByInterface.${behemoth.deployment.microvm.interfaceName});
+        && builtins.elem (lib.toInt traefikMetricsPort) ingress.deployment.traefik.portsByInterface.${ingress.deployment.microvm.interfaceName});
     remote-exporters-have-internal-openings = check "The scraped exporters must contribute access on the host bridge or guest LAN."
       (lib.all (machine: let interface = if machine.networking.hostName == host.networking.hostName
           then deploymentHelpers.bridgeName else machine.deployment.microvm.interfaceName; in
         builtins.elem machine.deployment.alloy.httpPort (tcpPorts machine interface)
-        && builtins.elem machine.deployment.tailscale.metricsPort (tcpPorts machine interface)) remoteMachines
-        && builtins.elem behemoth.deployment.pocket-id.metricsPort (tcpPorts behemoth behemoth.deployment.microvm.interfaceName)
-        && builtins.elem behemoth.services.cadvisor.port (tcpPorts behemoth behemoth.deployment.microvm.interfaceName));
+        && (!machine.services.tailscale.enable
+          || builtins.elem machine.deployment.tailscale.metricsPort (tcpPorts machine interface))) remoteMachines
+        && builtins.elem identity.deployment.pocket-id.metricsPort (tcpPorts identity identity.deployment.microvm.interfaceName)
+        && lib.all (machine: builtins.elem machine.services.cadvisor.port (tcpPorts machine machine.deployment.microvm.interfaceName)) dockerMachines);
     log-forwarding-follows-loki = check "All deployed Alloy journal pipelines must forward to the monitoring VM's actual Loki endpoint."
       (lib.all (machine: machine.deployment.alloy.lokiEndpoint == lokiEndpoint
         && lib.hasInfix (builtins.toJSON lokiEndpoint) machine.environment.etc."alloy/logs.alloy".text) (remoteMachines ++ [ monitoring ]));
-    trace-forwarding-follows-tempo = check "Behemoth's Alloy trace pipeline must forward to the monitoring VM's actual Tempo receiver."
-      (behemoth.deployment.alloy.tempoEndpoint == tempoEndpoint
-        && lib.hasInfix (builtins.toJSON tempoEndpoint) behemoth.environment.etc."alloy/traces.alloy".text
-        && builtins.elem monitoring.deployment.tempo.otlpPort (tcpPorts monitoring lan));
     monitoring-apis-stay-internal = check "The monitoring VM must explicitly expose its monitoring APIs only on the internal guest interface."
       (monitoring.deployment.grafana.interfaces == [ lan ] && monitoring.deployment.prometheus.interfaces == [ lan ]
         && monitoring.deployment.loki.interfaces == [ lan ] && monitoring.deployment.tempo.apiInterfaces == [ lan ]

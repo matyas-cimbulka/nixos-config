@@ -8,6 +8,7 @@ let
     traefik = {
       portsByInterface = { lan0 = [ 80 443 ]; tailscale0 = [ 443 8080 ]; };
       dnsServer = "1.1.1.1"; acmeEmail = "admin@example.invalid";
+      acmeDirectory = "/var/lib/test-acme";
       environmentFile = "/run/test-secrets/cloudflare.env";
     };
   };
@@ -72,6 +73,11 @@ in
         && ports traceOptOut "docker-proxy" == []);
     without-alloy-has-no-tracing = check "Traefik should run without Alloy and contribute no tracing flags."
       (!(lib.any (flag: lib.hasPrefix "--tracing." flag) (container active).cmd));
+    certificates-use-the-supplied-directory = check "Traefik should keep certificates in the deployment's directory and wait for its mount."
+      (builtins.elem "/var/lib/test-acme:/letsencrypt" (container active).volumes
+        && active.config.systemd.services.docker-traefik.unitConfig.RequiresMountsFor == [ "/var/lib/test-acme" ]);
+    missing-acme-directory-is-rejected = check "Traefik should require persistent certificate storage."
+      (failsEvaluation (container (missing "acmeDirectory")).volumes);
     missing-dns-server-is-rejected = check "Traefik should require deployment DNS."
       (failsEvaluation (container (missing "dnsServer")).extraOptions);
     missing-acme-email-is-rejected = check "Traefik should require its ACME contact."

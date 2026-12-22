@@ -1,36 +1,22 @@
 { config, ... }:
 let
-  flakeConfig = config;
+  inherit (config.flake.modules) nixos;
 in
 {
-  # Connectivity services: tailnet DNS and Cloudflare Tunnel.
+  # DNS for tailnet devices. Apart from ingress, so route changes don't interrupt it.
   flake.modules.nixos.dns-vm = { config, lib, ... }:
     let
       lanInterface = config.deployment.microvm.interfaceName;
     in
     {
-      imports = [
-        flakeConfig.flake.modules.nixos.server-profile
-        flakeConfig.flake.modules.nixos.teleport-node
-        flakeConfig.flake.modules.nixos.teleport-enrollment
-        flakeConfig.flake.modules.nixos.microvm-guest
+      imports = [ nixos.microvm-profile nixos.tailscale-microvm nixos.tailscale-dns ];
 
-        flakeConfig.flake.modules.nixos.tailscale-microvm
-        flakeConfig.flake.modules.nixos.tailscale-dns
-        flakeConfig.flake.modules.nixos.cloudflare-tunnel
-      ];
+      networking.hostName = "dns";
 
       deployment = {
-        cloudflare-tunnel.enable = true;
-        teleport-node.labels.type = "vm";
-        microvm.interfaceName = "lan0";
         tailscale = {
           interfaces = [ lanInterface ];
           metricsInterfaces = [ lanInterface ];
-        };
-        alloy = {
-          httpInterfaces = [ lanInterface ];
-          lokiEndpoint = "http://monitoring.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
         };
         tailscale-dns = {
           dnsInterfaces = [ "tailscale0" ];
@@ -43,40 +29,14 @@ in
         };
       };
 
-      microvm = {
-        hypervisor = "qemu";
+      # The inherited --dns check times out with this VM's split DNS.
+      systemd.network.wait-online.extraArgs = lib.mkForce [ "--ipv4" ];
 
+      microvm = {
         vcpu = 1;
         mem = 512;
-
-        volumes = lib.optional config.services.teleport.enable {
-          image = "dns-teleport-node.img";
-          mountPoint = "/var/lib/teleport";
-          size = 512;
-        } ++ [
-          {
-            image = "dns-tailscale.img";
-            mountPoint = "/var/lib/tailscale";
-            size = 128;
-          }
-        ];
-
-        interfaces = [
-          {
-            type = "tap";
-            id = "vm-dns";
-            mac = "02:00:00:00:00:01";
-          }
-        ];
+        interfaces = [{ type = "tap"; id = "vm-dns"; mac = "02:00:00:00:00:01"; }];
+        volumes = [{ image = "dns-tailscale.img"; mountPoint = "/var/lib/tailscale"; size = 128; }];
       };
-
-      networking.hostName = "dns";
-      systemd.network = {
-        networks.lan.domains = [ "~jupiter.internal.cimbulka.net" ];
-        # The inherited --dns check times out with the DNS VM's split DNS.
-        wait-online.extraArgs = lib.mkForce [ "--ipv4" ];
-      };
-
-      system.stateVersion = "26.05";
     };
 }

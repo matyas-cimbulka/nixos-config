@@ -4,7 +4,6 @@
     let
       cfg = config.deployment.synapse;
       containers = config.virtualisation.oci-containers.containers;
-      traefikEnabled = containers ? traefik && !cfg.overrideTraefikIntegration;
       credentials = "/run/matrix-db";
       masEnabled = cfg.mas != null;
       databaseHost = "matrix-postgres";
@@ -103,11 +102,6 @@
           default = null;
           description = "Matrix Authentication Service endpoint and runtime shared-secret delivery.";
         };
-        overrideTraefikIntegration = lib.mkOption {
-          type = lib.types.bool;
-          default = false;
-          description = "Disable routing the client API through the local Traefik container.";
-        };
       };
 
       config = {
@@ -116,16 +110,12 @@
             assertion = config.virtualisation.docker.enable && config.virtualisation.oci-containers.backend == "docker";
             message = "Synapse and its PostgreSQL container require Docker and the Docker OCI backend.";
           }
-          {
-            assertion = !traefikEnabled || builtins.elem "proxy" containers.traefik.networks;
-            message = "Synapse's Traefik integration requires the Traefik container on the proxy network.";
-          }
         ];
 
         virtualisation.oci-containers.containers = {
           synapse = {
             image = "matrixdotorg/synapse:v1.163.0";
-            networks = [ "matrix-db" ] ++ lib.optional traefikEnabled "proxy";
+            networks = [ "matrix-db" "proxy" ];
             dependsOn = [ databaseHost ];
             environment.SYNAPSE_CONFIG_PATH = "/etc/synapse/homeserver.yaml";
             volumes = [
@@ -134,13 +124,6 @@
               "${credentials}/pgpass:${credentials}/pgpass:ro"
             ] ++ lib.optional masEnabled "${cfg.mas.secretFile}:/run/synapse/mas-secret:ro"
               ++ map (registration: "${registration.file}:${registration.target}:ro") appServices;
-            labels = lib.mkIf traefikEnabled {
-              "traefik.enable" = "true";
-              "traefik.docker.network" = "proxy";
-              "traefik.http.routers.synapse.rule" = "Host(`${cfg.domain}`) && (PathPrefix(`/_matrix/client/`) || PathPrefix(`/_matrix/media/`)${lib.optionalString masEnabled " || PathPrefix(`/_synapse/client/rendezvous/`)"})";
-              "traefik.http.routers.synapse.entrypoints" = "websecure";
-              "traefik.http.services.synapse.loadbalancer.server.port" = "8008";
-            };
           };
           ${databaseHost} = {
             image = "postgres:17.10-bookworm";

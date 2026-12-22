@@ -26,7 +26,7 @@
         services.teleport.settings = {
           version = "v3";
           teleport = {
-            nodename = config.networking.hostName;
+            nodename = lib.mkDefault config.networking.hostName;
             data_dir = "/var/lib/teleport";
             proxy_server = cfg.proxyServer;
           } // lib.optionalAttrs (cfg.joinTokenFile != null) {

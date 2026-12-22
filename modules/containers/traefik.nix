@@ -56,6 +56,11 @@
           description = "Contact email for ACME certificate registration.";
         };
 
+        acmeDirectory = lib.mkOption {
+          type = lib.types.strMatching "/.+";
+          description = "Persistent directory for ACME account keys and certificates.";
+        };
+
         environmentFile = lib.mkOption {
           type = lib.types.strMatching "/.*";
           description = "Absolute runtime path to the environment file containing DNS-provider credentials. The deployment supplies the file and startup ordering.";
@@ -122,8 +127,7 @@
           extraOptions = [ "--dns=${config.deployment.traefik.dnsServer}" ];
 
           volumes = [
-            "/var/run/docker.sock:/var/run/docker.sock:ro"
-            "traefik-acme:/letsencrypt"
+            "${config.deployment.traefik.acmeDirectory}:/letsencrypt"
             "${dynamicConfig}:/etc/traefik/dynamic.yaml:ro"
           ];
 
@@ -137,10 +141,6 @@
             "--api=true"
             "--api.insecure=true"
             "--entrypoints.traefik.address=:8080"
-
-            "--providers.docker=true"
-            "--providers.docker.exposedbydefault=false"
-            "--providers.docker.network=proxy"
 
             "--providers.file.filename=/etc/traefik/dynamic.yaml"
             "--providers.file.watch=false"
@@ -175,6 +175,7 @@
         systemd.services.docker-traefik = {
           requires = [ "nftables.service" ];
           after = [ "nftables.service" ];
+          unitConfig.RequiresMountsFor = [ config.deployment.traefik.acmeDirectory ];
         };
       };
     };

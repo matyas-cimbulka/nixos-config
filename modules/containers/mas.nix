@@ -5,10 +5,10 @@
       cfg = config.deployment.mas;
       inherit (config.virtualisation.oci-containers) containers;
       runtime = "/run/matrix-authentication";
-      traefikEnabled = containers ? traefik && !cfg.overrideTraefikIntegration;
       settings = builtins.toFile "mas-base.yaml" (builtins.toJSON {
         http = {
           public_base = "https://${cfg.domain}/";
+          trusted_proxies = cfg.trustedProxies;
           listeners = [{
             name = "web";
             binds = [{ host = "0.0.0.0"; port = 8080; }];
@@ -42,8 +42,10 @@
       options.deployment.mas = {
         domain = lib.mkOption { type = lib.types.str; };
         serverName = lib.mkOption { type = lib.types.str; };
-        homeserverDomain = lib.mkOption { type = lib.types.str; };
-        overrideTraefikIntegration = lib.mkEnableOption "disabling automatic local Traefik routes for MAS";
+        trustedProxies = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          description = "CIDR ranges of reverse proxies whose X-Forwarded-For header MAS trusts.";
+        };
         dataDirectory = lib.mkOption { type = lib.types.strMatching "/.+"; };
         providerId = lib.mkOption { type = lib.types.strMatching "[0-9A-HJKMNP-TV-Z]{26}"; };
         issuer = lib.mkOption { type = lib.types.strMatching "https://.+"; };
@@ -55,9 +57,6 @@
         assertions = [{
           assertion = config.virtualisation.docker.enable && config.virtualisation.oci-containers.backend == "docker";
           message = "MAS requires Docker and the Docker OCI backend.";
-        } {
-          assertion = !traefikEnabled || builtins.elem "proxy" containers.traefik.networks;
-          message = "MAS's Traefik integration requires Traefik on the proxy network.";
         }];
 
         virtualisation.oci-containers.containers = {
@@ -67,18 +66,6 @@
             dependsOn = [ "mas-postgres" ];
             volumes = [ "${runtime}/app:${runtime}:ro" ];
             cmd = [ "--config" "${runtime}/config.yaml" "server" ];
-            labels = lib.mkIf traefikEnabled {
-              "traefik.enable" = "true";
-              "traefik.docker.network" = "proxy";
-              "traefik.http.services.mas.loadbalancer.server.port" = "8080";
-              "traefik.http.routers.mas.rule" = "Host(`${cfg.domain}`)";
-              "traefik.http.routers.mas.entrypoints" = "websecure";
-              "traefik.http.routers.mas.service" = "mas";
-              "traefik.http.routers.mas-compat.rule" = "Host(`${cfg.homeserverDomain}`) && PathRegexp(`^/_matrix/client/(r0|v3|unstable)/(login|logout|logout/all|refresh)$`)";
-              "traefik.http.routers.mas-compat.entrypoints" = "websecure";
-              "traefik.http.routers.mas-compat.service" = "mas";
-              "traefik.http.routers.mas-compat.priority" = "1000";
-            };
           };
           mas-postgres = {
             image = "postgres:17.10-bookworm";

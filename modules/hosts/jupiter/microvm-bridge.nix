@@ -57,8 +57,8 @@
           local = "/jupiter.internal.cimbulka.net/";
 
           cname = [
-            "id.cimbulka.net,behemoth.jupiter.internal.cimbulka.net"
-            "grafana.cimbulka.net,behemoth.jupiter.internal.cimbulka.net"
+            "id.cimbulka.net,ingress.jupiter.internal.cimbulka.net"
+            "grafana.cimbulka.net,ingress.jupiter.internal.cimbulka.net"
           ];
 
           dhcp-fqdn = true;
