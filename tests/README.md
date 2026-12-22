@@ -7,7 +7,8 @@ from `nixosConfigurations`, their MicroVM definitions, and `homeConfigurations`.
 Checks are registered on the derivation's build platform. Current targets are:
 
 - `build-host-tycho`
-- `build-guest-tycho-anderson`, `build-guest-tycho-behemoth`, `build-guest-tycho-thoth`
+- `build-guest-tycho-anderson`, `build-guest-tycho-behemoth`,
+  `build-guest-tycho-donnager`, `build-guest-tycho-thoth`
 - `build-home-matyas-server`
 
 Run all build targets independently of the evaluation suites:
@@ -52,6 +53,8 @@ the `guests` group. Machine suites own the other deployment relationships:
   exposure; co-located Pocket ID routing; telemetry senders; remote Grafana routing.
 - `anderson.nix`: Tailscale credentials, DNS/metrics exposure, resolver settings,
   and public versus internal DNS destinations.
+- `donnager.nix`: retired OpenSandbox services and credentials stay absent; tailnet SSH,
+  network readiness, and Tailscale and Teleport credentials.
 - `thoth.nix`: Grafana signing/OAuth credentials and OAuth endpoints, local data
   sources, remote scrape targets and exporter ports, Loki/Tempo forwarding, and
   internal monitoring exposure.
@@ -64,7 +67,7 @@ dependencies. Grafana references are checked in their `$__file{...}` form. Templ
 checks inspect SOPS placeholders, not decrypted values.
 
 Tests compare consumers with producer settings where practical. Independent policy
-expectations pin the three intended guests, Traefik's current LAN/Tailscale port
+expectations pin the four intended guests, Traefik's current LAN/Tailscale port
 selection (including dashboard port 8080 for debugging), and the configured ingress
 tailnet IP. That IP's actual ownership still requires a live check.
 
@@ -76,6 +79,7 @@ nix build --no-link .#checks.x86_64-linux.deployment-tycho \
   .#checks.x86_64-linux.deployment-guests \
   .#checks.x86_64-linux.deployment-behemoth \
   .#checks.x86_64-linux.deployment-anderson \
+  .#checks.x86_64-linux.deployment-donnager \
   .#checks.x86_64-linux.deployment-thoth
 ```
 
