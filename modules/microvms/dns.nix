@@ -4,7 +4,7 @@ let
 in
 {
   # Connectivity services: tailnet DNS and Cloudflare Tunnel.
-  flake.modules.nixos.anderson = { config, lib, ... }:
+  flake.modules.nixos.dns-vm = { config, lib, ... }:
     let
       lanInterface = config.deployment.microvm.interfaceName;
     in
@@ -30,7 +30,7 @@ in
         };
         alloy = {
           httpInterfaces = [ lanInterface ];
-          lokiEndpoint = "http://thoth.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
+          lokiEndpoint = "http://monitoring.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
         };
         tailscale-dns = {
           dnsInterfaces = [ "tailscale0" ];
@@ -50,12 +50,12 @@ in
         mem = 512;
 
         volumes = lib.optional config.services.teleport.enable {
-          image = "anderson-teleport-node.img";
+          image = "dns-teleport-node.img";
           mountPoint = "/var/lib/teleport";
           size = 512;
         } ++ [
           {
-            image = "anderson-tailscale.img";
+            image = "dns-tailscale.img";
             mountPoint = "/var/lib/tailscale";
             size = 128;
           }
@@ -64,16 +64,16 @@ in
         interfaces = [
           {
             type = "tap";
-            id = "vm-anderson";
+            id = "vm-dns";
             mac = "02:00:00:00:00:01";
           }
         ];
       };
 
-      networking.hostName = "anderson";
+      networking.hostName = "dns";
       systemd.network = {
         networks.lan.domains = [ "~jupiter.internal.cimbulka.net" ];
-        # The inherited --dns check times out with Anderson's split DNS.
+        # The inherited --dns check times out with the DNS VM's split DNS.
         wait-online.extraArgs = lib.mkForce [ "--ipv4" ];
       };
 

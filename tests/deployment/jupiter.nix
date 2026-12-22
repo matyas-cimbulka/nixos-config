@@ -12,8 +12,8 @@ in
     jupiter = {
       evaluates = builtins.deepSeq jupiter.config.system.build.toplevel.drvPath true;
       standalone-home-evaluates = builtins.deepSeq config.flake.homeConfigurations.matyas-server.activationPackage.drvPath true;
-      expected-guests-are-registered = check "Jupiter must register Anderson, Behemoth, and Thoth."
-        (sameMembers names [ "anderson" "behemoth" "thoth" ]);
+      expected-guests-are-registered = check "Jupiter must register the DNS VM, Behemoth, and the monitoring VM."
+        (sameMembers names [ "dns" "behemoth" "monitoring" ]);
       guest-identities-match-registration = check "Guest hostnames and TAP identities must agree with Jupiter's VM registration."
         (lib.all (name: (guest name).networking.hostName == name
           && lib.any (interface: interface.type == "tap" && interface.id == "vm-${name}") (guest name).microvm.interfaces) names);

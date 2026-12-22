@@ -8,12 +8,12 @@ in
     let
       publicKeys = config.deployment.teleportEnrollmentPublicKeys;
       machines = {
-        anderson = config.microvm.vms.anderson.config.config;
+        dns = config.microvm.vms.dns.config.config;
         behemoth = config.microvm.vms.behemoth.config.config;
-        thoth = config.microvm.vms.thoth.config.config;
+        monitoring = config.microvm.vms.monitoring.config.config;
         jupiter = config;
       };
-      grafanaMcpEnabled = machines.thoth.deployment.grafana.mcp.enable && machines.thoth.services.grafana.enable;
+      grafanaMcpEnabled = machines.monitoring.deployment.grafana.mcp.enable && machines.monitoring.services.grafana.enable;
       grafanaMcpTools = [
         "search_dashboards" "get_dashboard_by_uid" "get_dashboard_panel_queries"
         "get_dashboard_property" "get_dashboard_summary" "list_datasources" "get_datasource"
@@ -78,7 +78,7 @@ in
       internalDomain = lib.head (lib.toList config.services.dnsmasq.settings.domain);
       matrixOidcCredential = "synapse-oidc-client-secret";
       tunnelCredential = "cloudflare-tunnel-token";
-      tunnelEnabled = machines.anderson.deployment.cloudflare-tunnel.enable;
+      tunnelEnabled = machines.dns.deployment.cloudflare-tunnel.enable;
       aiEnabled = machines.behemoth.deployment.ai-gateway.enable;
       aiOidcCredential = "litellm-oidc-client-secret";
       vmEnrollment = name: { config, ... }: {
@@ -95,7 +95,7 @@ in
         version = "v2";
         metadata.name = tokenName name;
         spec = {
-          roles = [ "Node" ] ++ lib.optional (name == "behemoth" || (name == "thoth" && grafanaMcpEnabled)) "App";
+          roles = [ "Node" ] ++ lib.optional (name == "behemoth" || (name == "monitoring" && grafanaMcpEnabled)) "App";
           join_method = "bound_keypair";
           bound_keypair = {
             onboarding.initial_public_key = publicKeys.${name};
@@ -105,11 +105,11 @@ in
       }) (builtins.attrNames machines);
     in
     {
-      options.deployment.enableGrafanaMcp = lib.mkEnableOption "the Grafana MCP deployment on Thoth";
+      options.deployment.enableGrafanaMcp = lib.mkEnableOption "the Grafana MCP deployment on the monitoring VM";
       options.deployment.grafanaHookshotPublicKey = lib.mkOption {
         type = lib.types.nullOr (lib.types.strMatching "ssh-ed25519 [A-Za-z0-9+/]+={0,2}");
         default = null;
-        description = "Public bound key for Thoth's dedicated Grafana-to-Hookshot Teleport bot; null disables the tunnel.";
+        description = "Public bound key for the monitoring VM's dedicated Grafana-to-Hookshot Teleport bot; null disables the tunnel.";
       };
       options.deployment.teleportEnrollmentPublicKeys = lib.mkOption {
         type = lib.types.attrsOf (lib.types.nullOr (lib.types.strMatching "ssh-ed25519 [A-Za-z0-9+/]+={0,2}"));
@@ -158,8 +158,8 @@ in
       };
 
       microvm.vms = {
-        anderson.config = { config, lib, ... }: {
-          imports = [ flakeConfig.flake.modules.nixos.anderson (vmEnrollment "anderson") ];
+        dns.config = { config, lib, ... }: {
+          imports = [ flakeConfig.flake.modules.nixos.dns-vm (vmEnrollment "dns") ];
           deployment.teleport-node.proxyServer = proxyServer;
           systemd.network.networks.lan.domains = lib.mkIf config.services.teleport.enable [ "~${teleportDomain}" ];
 
@@ -177,9 +177,9 @@ in
           };
 
           microvm.credentialFiles = {
-            tailscale-vm-oauth = "/run/credentials/microvm@anderson.service/tailscale-vm-oauth";
+            tailscale-vm-oauth = "/run/credentials/microvm@dns.service/tailscale-vm-oauth";
             ${tunnelCredential} = lib.mkIf config.deployment.cloudflare-tunnel.enable
-              "/run/credentials/microvm@anderson.service/${tunnelCredential}";
+              "/run/credentials/microvm@dns.service/${tunnelCredential}";
           };
         };
 
@@ -230,7 +230,7 @@ in
           };
         };
 
-        thoth.config = { config, lib, ... }: let
+        monitoring.config = { config, lib, ... }: let
           unit = "grafana-hookshot-tunnel";
           settings = builtins.toFile "grafana-hookshot-tbot.json" (builtins.toJSON {
             version = "v2";
@@ -244,7 +244,7 @@ in
             services = [{ type = "application-tunnel"; app_name = hookshotApp; listen = "tcp://127.0.0.1:9900"; }];
           });
         in {
-          imports = [ flakeConfig.flake.modules.nixos.thoth (vmEnrollment "thoth") ];
+          imports = [ flakeConfig.flake.modules.nixos.monitoring-vm (vmEnrollment "monitoring") ];
           deployment.teleport-node.proxyServer = proxyServer;
 
           deployment.grafana = {
@@ -280,15 +280,15 @@ in
             };
           };
           microvm.volumes = lib.optional hookshotEnabled {
-            image = "thoth-grafana-hookshot-tbot.img";
+            image = "monitoring-grafana-hookshot-tbot.img";
             mountPoint = "/var/lib/${unit}";
             size = 128;
           };
           microvm.credentialFiles = {
-            ${hookshotKey} = lib.mkIf hookshotEnabled "/run/credentials/microvm@thoth.service/${hookshotKey}";
-            grafana-mcp-token = lib.mkIf grafanaMcpEnabled "/run/credentials/microvm@thoth.service/grafana-mcp-token";
-            grafana-secret-key = "/run/credentials/microvm@thoth.service/grafana-secret-key";
-            grafana-oidc-client-secret = "/run/credentials/microvm@thoth.service/grafana-oidc-client-secret";
+            ${hookshotKey} = lib.mkIf hookshotEnabled "/run/credentials/microvm@monitoring.service/${hookshotKey}";
+            grafana-mcp-token = lib.mkIf grafanaMcpEnabled "/run/credentials/microvm@monitoring.service/grafana-mcp-token";
+            grafana-secret-key = "/run/credentials/microvm@monitoring.service/grafana-secret-key";
+            grafana-oidc-client-secret = "/run/credentials/microvm@monitoring.service/grafana-oidc-client-secret";
           };
         };
       };
@@ -305,12 +305,12 @@ in
           after = [ "dnsmasq.service" ];
         };
 
-        "microvm@anderson" = {
+        "microvm@dns" = {
           requires = [ "sops-install-secrets.service" ];
           after = [ "sops-install-secrets.service" ];
 
           serviceConfig.LoadCredential = [ "tailscale-vm-oauth:${config.sops.secrets.tailscale-vm-oauth.path}" ]
-            ++ lib.optional (enroll "anderson") (credential "anderson")
+            ++ lib.optional (enroll "dns") (credential "dns")
             ++ lib.optional tunnelEnabled "${tunnelCredential}:${config.sops.secrets.${tunnelCredential}.path}";
         };
 
@@ -327,14 +327,14 @@ in
             ++ lib.optional aiEnabled "${aiOidcCredential}:${config.sops.secrets.${aiOidcCredential}.path}";
         };
 
-        "microvm@thoth" = {
+        "microvm@monitoring" = {
           requires = [ "sops-install-secrets.service" ];
           after = [ "sops-install-secrets.service" ];
 
           serviceConfig.LoadCredential = [
             "grafana-secret-key:${config.sops.secrets.grafana-secret-key.path}"
             "grafana-oidc-client-secret:${config.sops.secrets.grafana-oidc-client-secret.path}"
-          ] ++ lib.optional (enroll "thoth") (credential "thoth")
+          ] ++ lib.optional (enroll "monitoring") (credential "monitoring")
             ++ lib.optional grafanaMcpEnabled "grafana-mcp-token:${config.sops.secrets.grafana-mcp-token.path}"
             ++ lib.optional hookshotEnabled "${hookshotKey}:${config.sops.secrets.${hookshotKey}.path}";
         };

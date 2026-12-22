@@ -3,7 +3,7 @@ let
   flakeConfig = config;
 in
 {
-  flake.modules.nixos.thoth = { config, lib, ... }:
+  flake.modules.nixos.monitoring-vm = { config, lib, ... }:
     let
       lanInterface = config.deployment.microvm.interfaceName;
       mcp = config.deployment.grafana.mcp;
@@ -32,7 +32,7 @@ in
         microvm.interfaceName = "lan0";
         alloy = {
           httpInterfaces = [ lanInterface ];
-          lokiEndpoint = "http://thoth.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
+          lokiEndpoint = "http://monitoring.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
         };
         grafana = {
           domain = "grafana.cimbulka.net";
@@ -43,7 +43,7 @@ in
           interfaces = [ lanInterface ];
           systemTargets = {
             jupiter = "10.77.0.1:12345";
-            anderson = "anderson.jupiter.internal.cimbulka.net:12345";
+            dns = "dns.jupiter.internal.cimbulka.net:12345";
             behemoth = "behemoth.jupiter.internal.cimbulka.net:12345";
           };
         };
@@ -55,7 +55,7 @@ in
 
       assertions = lib.optional mcpEnabled {
         assertion = config.services.teleport.enable;
-        message = "Thoth's Grafana MCP deployment requires an enrolled Teleport agent.";
+        message = "The monitoring VM's Grafana MCP deployment requires an enrolled Teleport agent.";
       };
 
       services = {
@@ -83,7 +83,7 @@ in
               {
                 targets = [
                   "10.77.0.1:9250"
-                  "anderson.jupiter.internal.cimbulka.net:9250"
+                  "dns.jupiter.internal.cimbulka.net:9250"
                   "behemoth.jupiter.internal.cimbulka.net:9250"
                 ];
               }
@@ -107,7 +107,7 @@ in
         ];
       };
 
-      networking.hostName = "thoth";
+      networking.hostName = "monitoring";
 
       microvm = {
         hypervisor = "qemu";
@@ -118,33 +118,33 @@ in
         interfaces = [
           {
             type = "tap";
-            id = "vm-thoth";
+            id = "vm-monitoring";
             mac = "02:00:00:00:00:03";
           }
         ];
 
         volumes = lib.optional config.services.teleport.enable {
-          image = "thoth-teleport-node.img";
+          image = "monitoring-teleport-node.img";
           mountPoint = "/var/lib/teleport";
           size = 512;
         } ++ [
           {
-            image = "thoth-grafana.img";
+            image = "monitoring-grafana.img";
             mountPoint = "/var/lib/grafana";
             size = 1024;
           }
           {
-            image = "thoth-prometheus.img";
+            image = "monitoring-prometheus.img";
             mountPoint = "/var/lib/prometheus2";
             size = 30720;
           }
           {
-            image = "thoth-loki.img";
+            image = "monitoring-loki.img";
             mountPoint = "/var/lib/loki";
             size = 30720;
           }
           {
-            image = "thoth-tempo.img";
+            image = "monitoring-tempo.img";
             mountPoint = "/var/lib/tempo";
             size = 30720;
           }

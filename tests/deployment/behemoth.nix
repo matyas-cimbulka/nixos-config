@@ -2,7 +2,7 @@
 let
   inherit (deploymentHelpers) host guest check credentialWiring sameMembers tcpPorts internalHost commandValue;
   behemoth = guest "behemoth";
-  thoth = guest "thoth";
+  monitoring = guest "monitoring";
   containers = behemoth.virtualisation.oci-containers.containers;
   lan = behemoth.deployment.microvm.interfaceName;
   proxy = behemoth.deployment.docker-proxy;
@@ -150,7 +150,7 @@ in
         && !(enrollmentHost.sops.secrets ? behemoth-teleport-enrollment-public-key)
         && token.spec.bound_keypair.recovery.mode == "insecure"
         && builtins.elem "--apply-on-startup=/etc/teleport/enrollment.json" teleport.cmd);
-    remaining-machines-enroll = check "Anderson, Thoth and Jupiter must have matching startup tokens and durable native identities."
+    remaining-machines-enroll = check "The DNS VM, the monitoring VM and Jupiter must have matching startup tokens and durable native identities."
       (let
         endpoint = "${behemoth.deployment.teleport-control-plane.domain}:443";
         tokens = builtins.filter (resource: resource.kind == "token") startupResources;
@@ -159,7 +159,7 @@ in
           && machine.services.teleport.settings.ssh_service.labels == { inherit type; }
           && machine.services.teleport.settings.teleport.join_params.token_name == "${name}-node"
           && lib.any (token: token.metadata.name == "${name}-node"
-            && token.spec.roles == (if builtins.elem name [ "behemoth" "thoth" ] then [ "Node" "App" ] else [ "Node" ])
+            && token.spec.roles == (if builtins.elem name [ "behemoth" "monitoring" ] then [ "Node" "App" ] else [ "Node" ])
             && token.spec.join_method == "bound_keypair"
             && token.spec.bound_keypair.recovery.mode == "insecure"
             && token.spec.bound_keypair.onboarding.initial_public_key == host.deployment.teleportEnrollmentPublicKeys.${name}) tokens;
@@ -173,7 +173,7 @@ in
           && lib.all (credential: builtins.stringLength "opt/io.systemd.credentials/${credential}" <= 55)
             (builtins.attrNames vm.microvm.credentialFiles);
         jupiterKey = host.sops.secrets.jupiter-teleport-enrollment-key.path;
-      in vmMatches "anderson" && vmMatches "thoth" && nodeMatches "jupiter" "server" host
+      in vmMatches "dns" && vmMatches "monitoring" && nodeMatches "jupiter" "server" host
         && builtins.elem "teleport-join-key:${jupiterKey}" host.systemd.services.teleport.serviceConfig.LoadCredential
         && host.services.teleport.settings.teleport.join_params.bound_keypair.static_key_path == "/run/credentials/teleport.service/teleport-join-key"
         && builtins.elem "sops-install-secrets.service" host.systemd.services.teleport.after
@@ -215,11 +215,11 @@ in
         && containers.pocket-id.environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT == traceEndpoint
         && commandValue "--tracing.otlp.http.endpoint=" containers.traefik.cmd == traceEndpoint
         && lib.hasInfix "${proxy.gateway}:4318" behemoth.environment.etc."alloy/traces.alloy".text);
-    grafana-route-follows-thoth = check "The ingress Grafana route must use Thoth's actual hostname, HTTP port, and public domain."
-      (grafana.routers.grafana.rule == "Host(`${thoth.deployment.grafana.domain}`)"
+    grafana-route-follows-monitoring = check "The ingress Grafana route must use the monitoring VM's actual hostname, HTTP port, and public domain."
+      (grafana.routers.grafana.rule == "Host(`${monitoring.deployment.grafana.domain}`)"
         && grafana.routers.grafana.service == "grafana"
         && grafana.services.grafana.loadBalancer.servers == [ {
-          url = "http://${internalHost thoth}:${toString thoth.services.grafana.settings.server.http_port}";
+          url = "http://${internalHost monitoring}:${toString monitoring.services.grafana.settings.server.http_port}";
         } ]);
     element-web-and-matrix-discovery-use-traefik = check "Behemoth must serve Element and exact-path Matrix discovery over HTTPS without publishing a container port."
       (containers ? element-web && (let

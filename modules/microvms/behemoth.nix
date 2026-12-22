@@ -49,8 +49,8 @@ in
 
           alloy = {
             httpInterfaces = [ lanInterface ];
-            lokiEndpoint = "http://thoth.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
-            tempoEndpoint = "thoth.jupiter.internal.cimbulka.net:4317";
+            lokiEndpoint = "http://monitoring.jupiter.internal.cimbulka.net:3100/loki/api/v1/push";
+            tempoEndpoint = "monitoring.jupiter.internal.cimbulka.net:4317";
           };
 
           ai-gateway = {
@@ -144,7 +144,7 @@ in
 
                 services.grafana.loadBalancer.servers = [
                   {
-                    url = "http://thoth.jupiter.internal.cimbulka.net:3000";
+                    url = "http://monitoring.jupiter.internal.cimbulka.net:3000";
                   }
                 ];
               };
