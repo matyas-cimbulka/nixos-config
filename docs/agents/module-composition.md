@@ -1,5 +1,9 @@
 # Conditional composition principles
 
+Last checked: 2026-12-22
+
+**User decision (2026-12-22):** keep this composition model as it is.
+
 These principles describe the agreed target architecture for this flake. Existing
 modules may still need cleanup to follow them.
 
@@ -106,7 +110,7 @@ modules may still need cleanup to follow them.
 - Server role and MicroVM platform are independent concerns. Share common server
   policy and keep MicroVM-specific mechanics in a platform feature.
 - Hosts and guests use the Matyas account and the same shared Home Manager
-  configuration for identical tools and settings, replacing the guest test setup.
+  configuration for identical tools and settings.
 - Each system has independent home-directory state. Do not share the host's
   `/home/matyas` with guests.
 - The Matyas account on infrastructure guests is for debugging. Its home is

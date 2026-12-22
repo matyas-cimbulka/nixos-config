@@ -61,4 +61,11 @@ Done when:
 Sort each mixed doc by the reinstall test: needed steps go to a guide, design notes and acceptance checks to `docs/agents/`, finished one-offs go away. Keep the skill in `.agents/skills/` with a symlink from `.claude/skills/`.
 
 ## Changes
-None yet.
+- 2026-12-22, deploy and install commands: the user gave the update command and confirmed the install command. Both age keys are in 1Password, and Tycho reads its own from `/var/lib/sops-nix/key.txt`. The other commands in the guides are marked untested.
+- 2026-12-22, manual steps nobody automated: Pocket ID's groups and clients (it has an admin API), the Grafana service account (HTTP API), Grafana's contact point (file provisioning, once the webhook address is known), and Behemoth's Tailscale address in `modules/microvms/anderson.nix`. The guide marks them "Not automated yet".
+- 2026-12-22, Pi: its docs say it finds `.agents/skills` up to the repository root, once the project is trusted. Codex's docs say it follows symlinks there.
+- 2026-12-22, `tests/README.md`: outdated. There are four guests, and Donnager was missing from the build targets and deployment suites. Added.
+- 2026-12-22, security findings: copied as they apply now, not word for word, because the code changed after the review. OpenSandbox is gone, Anderson has no DHCP reservation any more, and the AI gateway no longer trusts Anderson's address.
+- 2026-12-22, cleanup procedure: run once on the new notes by a fresh agent. It removed one outdated clause from `module-composition.md` and showed gaps in the skill, which were fixed.
+- 2026-12-22, Matrix: the user confirmed the old callback is already gone from Pocket ID, so that step was dropped.
+- 2026-12-22, sandboxes: the user said the plan on `feat/agent-sandboxes` is dead too. Added to the sandbox note.
